@@ -51,6 +51,7 @@
     sourcesExpanded: false,
     sourcesFilter: "all",
     sourcesQuery: "",
+    sidebarCatalogCounts: { sourceId: null, revision: 0, live: 0, movie: 0, series: 0 },
     currentDetailContext: null,
     playerReturnContext: null,
   };
@@ -293,6 +294,54 @@
     return (appState.sources || []).find((s) => Boolean(s.is_active)) || null;
   }
 
+  function updateSidebarCatalogCounts(explicitCounts = null) {
+    const wrap = document.getElementById("sidebar-catalog-counts");
+    const liveEl = document.getElementById("scc-live");
+    const liveVal = document.getElementById("scc-live-val");
+    const moviesEl = document.getElementById("scc-movies");
+    const moviesVal = document.getElementById("scc-movies-val");
+    const seriesEl = document.getElementById("scc-series");
+    const seriesVal = document.getElementById("scc-series-val");
+    if (!wrap) return;
+
+    const active = resolveActiveSourceForSidebar();
+    if (!active) {
+      wrap.classList.add("hidden");
+      return;
+    }
+
+    const activeId = Number(active.id);
+    if (explicitCounts && typeof explicitCounts === "object") {
+      appState.sidebarCatalogCounts = {
+        sourceId: activeId,
+        revision: appState.revision,
+        live: Number(explicitCounts.live || 0),
+        movie: Number(explicitCounts.movie || 0),
+        series: Number(explicitCounts.series || 0),
+      };
+    }
+
+    const cached = appState.sidebarCatalogCounts;
+    const cachedTotal = cached.live + cached.movie + cached.series;
+    const useCached = cached.sourceId === activeId && cached.revision === appState.revision && cachedTotal > 0;
+    const live = useCached ? cached.live : Number(active.live_count || 0);
+    const movie = useCached ? cached.movie : Number(active.movie_count || 0);
+    const series = useCached ? cached.series : Number(active.series_count || 0);
+
+    if (live + movie + series <= 0) {
+      wrap.classList.add("hidden");
+      return;
+    }
+
+    wrap.classList.remove("hidden");
+    if (liveVal) liveVal.textContent = fmtInt(live);
+    if (moviesVal) moviesVal.textContent = fmtInt(movie);
+    if (seriesVal) seriesVal.textContent = fmtInt(series);
+    if (liveEl) liveEl.title = `Canais ao vivo: ${fmtInt(live)}`;
+    if (moviesEl) moviesEl.title = `Filmes: ${fmtInt(movie)}`;
+    if (seriesEl) seriesEl.title = `Séries: ${fmtInt(series)}`;
+  }
+
   function updateActiveSourceSidebarBadge() {
     const active = resolveActiveSourceForSidebar();
     const card = document.getElementById("active-source-card");
@@ -305,6 +354,7 @@
       pill.title = title;
       if (card) card.title = title;
       statusTxt.textContent = label;
+      updateSidebarCatalogCounts();
     };
 
     if (!active) {
@@ -1164,10 +1214,10 @@
         <div class="shelf-header">
           <h3 class="shelf-title">${esc(title)}</h3>
           <div class="shelf-arrows">
-            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-scroll-left="${id}" title="Anterior">
+            <button type="button" class="shelf-arrow-btn" data-scroll-left="${id}" title="Anterior" aria-label="Anterior">
               <span class="btn-ico">${ico("chevron_left")}</span>
             </button>
-            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-scroll-right="${id}" title="Próximo">
+            <button type="button" class="shelf-arrow-btn" data-scroll-right="${id}" title="Próximo" aria-label="Próximo">
               <span class="btn-ico">${ico("chevron_right")}</span>
             </button>
           </div>
@@ -1186,6 +1236,7 @@
     appState.loadedRevision.home = appState.revision;
 
     const counts = data.counts || { live: 0, movie: 0, series: 0 };
+    updateSidebarCatalogCounts(counts);
     const contList = data.continue_watching || [];
     let feat = data.featured;
     const isFromHistory = Boolean(
@@ -1208,11 +1259,11 @@
         ? (isFromHistory ? "Retomar canal" : "Assistir agora")
         : "Reproduzir agora";
       const historyTagHtml = isFromHistory
-        ? `<span class="stat-pill stat-pill-history">ÚLTIMO VISUALIZADO</span>`
+        ? `<div class="stat-pills"><span class="stat-pill stat-pill-history">ÚLTIMO VISUALIZADO</span></div>`
         : "";
       const detailBtnHtml = !isLiveFeat
         ? `
-              <button type="button" class="btn btn-secondary btn-hero-detail" id="hero-detail-btn">
+              <button type="button" class="btn-hero-detail" id="hero-detail-btn">
                 <span class="btn-ico">${ico("info")}</span>
                 <span>Ver detalhes</span>
               </button>`
@@ -1239,12 +1290,7 @@
       heroHtml = `
         <div class="hero-banner ${heroModeCls}">
           <div class="hero-left">
-            <div class="stat-pills">
-              ${historyTagHtml}
-              <span class="stat-pill"><span class="btn-ico">${ico("live")}</span><span>${fmtInt(counts.live)} Canais</span></span>
-              <span class="stat-pill"><span class="btn-ico">${ico("movies")}</span><span>${fmtInt(counts.movie)} Filmes</span></span>
-              <span class="stat-pill"><span class="btn-ico">${ico("series")}</span><span>${fmtInt(counts.series)} Séries</span></span>
-            </div>
+            ${historyTagHtml}
             <h1 class="hero-title">${esc(feat.title)}</h1>
             <p class="hero-sub">
               <span class="hero-sub-type">${esc(mlabel)}</span>
@@ -1363,16 +1409,38 @@
       });
     });
 
+    const syncShelfArrows = (rowEl) => {
+      if (!rowEl || !rowEl.id) return;
+      const leftBtn = view.querySelector(`[data-scroll-left="${rowEl.id}"]`);
+      const rightBtn = view.querySelector(`[data-scroll-right="${rowEl.id}"]`);
+      const atStart = rowEl.scrollLeft <= 2;
+      const atEnd = rowEl.scrollLeft + rowEl.clientWidth >= rowEl.scrollWidth - 2;
+      if (leftBtn) leftBtn.disabled = atStart;
+      if (rightBtn) rightBtn.disabled = atEnd;
+    };
+
+    view.querySelectorAll(".shelf-row").forEach((rowEl) => {
+      rowEl.addEventListener("scroll", () => syncShelfArrows(rowEl), { passive: true });
+      syncShelfArrows(rowEl);
+      requestAnimationFrame(() => syncShelfArrows(rowEl));
+    });
+
     view.querySelectorAll("[data-scroll-left]").forEach((b) => {
       b.addEventListener("click", () => {
         const el = document.getElementById(b.getAttribute("data-scroll-left"));
-        if (el) el.scrollLeft -= 520;
+        if (el) {
+          el.scrollLeft -= 520;
+          syncShelfArrows(el);
+        }
       });
     });
     view.querySelectorAll("[data-scroll-right]").forEach((b) => {
       b.addEventListener("click", () => {
         const el = document.getElementById(b.getAttribute("data-scroll-right"));
-        if (el) el.scrollLeft += 520;
+        if (el) {
+          el.scrollLeft += 520;
+          syncShelfArrows(el);
+        }
       });
     });
 

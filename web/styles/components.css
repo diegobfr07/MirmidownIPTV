@@ -261,6 +261,10 @@ body.player-active .views-host {
     height: 31px;
     padding: 0 12px;
   }
+  .sidebar-status {
+    padding: 4px 4px 2px;
+    gap: 4px;
+  }
 }
 
 .nav-ico {
@@ -296,18 +300,62 @@ body.player-active .views-host {
   flex: 1;
 }
 
-/* Indicador minimalista de status no rodape da barra lateral (sem caixa/borda) */
+/* Rodape minimalista da barra lateral: contadores do catalogo + indicador de status (sem caixa/borda) */
 .sidebar-status {
-  padding: 8px 14px 4px;
+  padding: 6px 6px 4px;
   background: transparent;
   border: none;
   border-radius: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 6px;
   flex-shrink: 0;
   cursor: pointer;
   outline: none;
   transition: opacity 0.14s ease;
+}
+
+.sidebar-catalog-counts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.sidebar-catalog-counts.hidden {
+  display: none;
+}
+
+.scc-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.scc-ico {
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(192, 132, 252, 0.78);
+  flex-shrink: 0;
 }
 
 .sidebar-status:hover {
@@ -904,20 +952,29 @@ body.player-active .views-host {
 }
 
 .btn-hero-detail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 42px;
-  padding: 0 18px;
+  padding: 0 12px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(192, 132, 252, 0.28);
-  color: #FAF8FF;
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+  color: rgba(250, 248, 255, 0.84);
   font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
+  transition: color 0.16s ease, opacity 0.16s ease;
 }
 
 .btn-hero-detail:hover:not(:disabled) {
-  background: rgba(168, 85, 247, 0.20);
-  border-color: var(--lilac);
+  background: transparent;
+  border: none;
+  color: #FFFFFF;
+  opacity: 1;
 }
 
 /* Destaque TV ao vivo: card em vidro fosco com brilho roxo ambiente */
@@ -1051,7 +1108,40 @@ body.player-active .views-host {
 
 .shelf-arrows {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+}
+
+.shelf-arrow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(244, 240, 255, 0.78);
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+
+.shelf-arrow-btn .btn-ico {
+  width: 22px;
+  height: 22px;
+}
+
+.shelf-arrow-btn:hover:not(:disabled) {
+  background: transparent;
+  color: #FFFFFF;
+  transform: scale(1.08);
+}
+
+.shelf-arrow-btn:disabled {
+  opacity: 0.24;
+  cursor: default;
+  transform: none;
 }
 
 .shelf-row {
@@ -1062,15 +1152,13 @@ body.player-active .views-host {
   scroll-behavior: smooth;
 }
 
-/* --- Selo AO VIVO com ponto vermelho pulsante --- */
+/* --- Selo AO VIVO com ponto vermelho pulsante (sem borda vermelha) --- */
 @keyframes livePulse {
   0%, 100% {
     opacity: 1;
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.72);
   }
   50% {
-    opacity: 0.75;
-    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0);
+    opacity: 0.4;
   }
 }
 
@@ -1083,11 +1171,11 @@ body.player-active .views-host {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(9, 6, 16, 0.82);
+  border-radius: 6px;
+  background: rgba(9, 6, 16, 0.76);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(239, 68, 68, 0.42);
-  color: #FEE2E2;
+  border: none;
+  color: #FAF8FF;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.05em;

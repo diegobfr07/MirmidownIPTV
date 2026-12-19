@@ -82,8 +82,22 @@
 
       <div class="sidebar-spacer"></div>
 
-      <!-- Indicador minimalista de status no rodape da sidebar (sem caixa/borda) -->
+      <!-- Rodape minimalista da sidebar: contadores do catalogo + indicador de status (sem caixa/borda) -->
       <div id="active-source-card" class="sidebar-status" role="button" tabindex="0" title="Status da fonte ativa">
+        <div id="sidebar-catalog-counts" class="sidebar-catalog-counts hidden" aria-label="Resumo do catálogo">
+          <span class="scc-item" id="scc-live" title="Canais ao vivo">
+            <span class="scc-ico" data-icon="live" aria-hidden="true"></span>
+            <span class="scc-val" id="scc-live-val">0</span>
+          </span>
+          <span class="scc-item" id="scc-movies" title="Filmes">
+            <span class="scc-ico" data-icon="movies" aria-hidden="true"></span>
+            <span class="scc-val" id="scc-movies-val">0</span>
+          </span>
+          <span class="scc-item" id="scc-series" title="Séries">
+            <span class="scc-ico" data-icon="series" aria-hidden="true"></span>
+            <span class="scc-val" id="scc-series-val">0</span>
+          </span>
+        </div>
         <span id="asc-status-pill" class="asc-status offline">
           <span class="asc-dot" aria-hidden="true"></span>
           <span id="asc-status-text">Offline</span>
