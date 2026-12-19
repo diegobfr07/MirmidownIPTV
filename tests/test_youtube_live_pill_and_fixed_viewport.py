@@ -38,19 +38,27 @@ def test_youtube_live_pill_html_css_js_contracts_and_shielding() -> None:
     assert html.index('id="btn-back-to-live"') < html.index('class="player-right-controls"')
     assert 'class="player-seek-row player-progress-row"' in html
 
-    # 2. Dimensoes fixas e estados .is-live-now (vermelho) vs .is-behind-live (escuro/cinza) no CSS
-    assert "min-width: 82px;" in css
+    # 2. Dimensoes fixas e estilo limpo sem borda (.is-live-now pulso vermelho vs .is-behind-live cinza) no CSS
+    assert "min-width: 72px;" in css
     assert "height: 24px;" in css
-    assert "border-radius: 999px;" in css
+    assert "border: none;" in css
+    assert "background: transparent;" in css
     assert ".live-edge-pill.is-live-now" in css
-    assert "rgba(239, 68, 68, 0.16)" in css
-    assert "rgba(239, 68, 68, 0.45)" in css
+    live_now_start = css.index(".live-edge-pill.is-live-now {")
+    live_now_block = css[live_now_start : css.index("}", live_now_start)]
+    assert "border: none;" in live_now_block
+    assert "background: transparent;" in live_now_block
+    assert "rgba(239, 68, 68, 0.45)" not in live_now_block
     assert "#EF4444" in css
+    assert "animation: livePulse 1.6s ease-in-out infinite;" in css
     assert ".live-edge-pill.is-behind-live" in css
-    assert "#1A142E" in css
+    live_behind_start = css.index(".live-edge-pill.is-behind-live {")
+    live_behind_block = css[live_behind_start : css.index("}", live_behind_start)]
+    assert "border: none;" in live_behind_block
+    assert "background: transparent;" in live_behind_block
     assert "#A1A1AA" in css
-    assert "#241B40" in css
     assert "#71717A" in css
+    assert "prefers-reduced-motion: reduce" in css
 
     # 3. Geometria vertical travada na linha da timeline e no selo do header
     assert "height: 26px;" in css

@@ -2605,17 +2605,19 @@ input[type="number"]::-webkit-outer-spin-button {
   box-sizing: border-box;
 }
 
-/* Botao fixo permanente estilo YouTube ("Ao vivo" vermelho / escuro) com dimensoes travadas */
+/* Indicador limpo "Ao vivo" na barra inferior do player (alinhado ao selo dos cards, sem borda) */
 .live-edge-pill,
 #btn-back-to-live {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 82px;
+  min-width: 72px;
   height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   white-space: nowrap;
   flex-shrink: 0;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -2623,7 +2625,7 @@ input[type="number"]::-webkit-outer-spin-button {
   font-weight: 700;
   line-height: 1;
   box-sizing: border-box;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, opacity 0.16s ease;
 }
 
 .live-edge-pill .live-edge-dot {
@@ -2631,36 +2633,44 @@ input[type="number"]::-webkit-outer-spin-button {
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+  transition: background 0.16s ease;
 }
 
 .live-edge-pill.is-live-now {
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #FFFFFF;
+  background: transparent;
+  border: none;
+  color: #FAF8FF;
   cursor: default;
 }
 
 .live-edge-pill.is-live-now .live-edge-dot {
   background: #EF4444;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.85);
+  box-shadow: none;
+  animation: livePulse 1.6s ease-in-out infinite;
 }
 
 .live-edge-pill.is-behind-live {
-  background: #1A142E;
-  border: 1px solid rgba(139, 92, 246, 0.25);
+  background: transparent;
+  border: none;
   color: #A1A1AA;
   cursor: pointer;
 }
 
 .live-edge-pill.is-behind-live:hover {
-  background: #241B40;
-  color: #F4F4F5;
+  background: rgba(255, 255, 255, 0.08);
+  color: #FAF8FF;
 }
 
 .live-edge-pill.is-behind-live .live-edge-dot {
   background: #71717A;
   box-shadow: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-edge-pill.is-live-now .live-edge-dot {
+    animation: none;
+  }
 }
 
 .time-lbl {

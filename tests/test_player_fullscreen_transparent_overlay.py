@@ -565,13 +565,30 @@ def test_minimalist_jellyfin_youtube_player_hud_layout_and_static_controls_in_ed
             fs: iconStyle("player-fs-btn"),
           };
 
-          // 2) Live mode -> pílula Ao vivo visível e à direita de >>
+          // 2) Live mode -> indicador Ao vivo limpo sem borda e à direita de >>
           liveMode = true;
           pausedState = false;
           await window.MirmidownPlayer.openItem(2, "live");
           await new Promise((r) => setTimeout(r, 320));
-          const livePillHidden = document.getElementById("btn-back-to-live").classList.contains("hidden");
-          const livePillIsNow = document.getElementById("btn-back-to-live").classList.contains("is-live-now");
+          const livePillEl = document.getElementById("btn-back-to-live");
+          const liveDotEl = livePillEl.querySelector(".live-edge-dot");
+          const livePillHidden = livePillEl.classList.contains("hidden");
+          const livePillIsNow = livePillEl.classList.contains("is-live-now");
+          const liveNowStyle = {
+            borderTop: getComputedStyle(livePillEl).borderTopWidth,
+            bg: getComputedStyle(livePillEl).backgroundColor,
+            dotAnim: getComputedStyle(liveDotEl).animationName,
+          };
+          // Alterna temporariamente para estado atrasado no timeshift (.is-behind-live)
+          livePillEl.classList.remove("is-live-now");
+          livePillEl.classList.add("is-behind-live");
+          const liveBehindStyle = {
+            borderTop: getComputedStyle(livePillEl).borderTopWidth,
+            bg: getComputedStyle(livePillEl).backgroundColor,
+            dotAnim: getComputedStyle(liveDotEl).animationName,
+          };
+          livePillEl.classList.remove("is-behind-live");
+          livePillEl.classList.add("is-live-now");
 
           const rects = {
             back: rectOf("player-back-btn"),
@@ -597,6 +614,8 @@ def test_minimalist_jellyfin_youtube_player_hud_layout_and_static_controls_in_ed
             vodLivePillHidden,
             livePillHidden,
             livePillIsNow,
+            liveNowStyle,
+            liveBehindStyle,
             playPlaying,
             playPaused,
             playPausedHasClass,
@@ -647,10 +666,20 @@ def test_minimalist_jellyfin_youtube_player_hud_layout_and_static_controls_in_ed
         # Sem botão Parar
         assert data["hasStopBtn"] is False
 
-        # Ao vivo oculto em VOD e visível (vermelho) em Live
+        # Ao vivo oculto em VOD e visível (limpo, sem borda) em Live
         assert data["vodLivePillHidden"] is True
         assert data["livePillHidden"] is False
         assert data["livePillIsNow"] is True
+        assert data["liveNowStyle"] == {
+            "borderTop": "0px",
+            "bg": "rgba(0, 0, 0, 0)",
+            "dotAnim": "livePulse",
+        }
+        assert data["liveBehindStyle"] == {
+            "borderTop": "0px",
+            "bg": "rgba(0, 0, 0, 0)",
+            "dotAnim": "none",
+        }
 
         # Todos os ícones secundários: SVG puro, zero texto, fundo transparente e sem borda
         for name, info in data["secondaryIcons"].items():
