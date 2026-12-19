@@ -285,10 +285,26 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
             sliderDisabled: tsSlider.disabled,
           };
 
-          // Stepper escuro de Tentativas de reconexao (#pref-reconnect)
+          // Stepper escuro de Tentativas de reconexao (#pref-reconnect) + botoes -/+ e badges de download sem borda
           const recInp = view.querySelector("#pref-reconnect");
           const recInc = view.querySelector("#pref-reconnect-inc");
           const recDec = view.querySelector("#pref-reconnect-dec");
+          const concBadge = view.querySelector("#dl-max-concurrent-label");
+          const speedBadge = view.querySelector("#dl-speed-limit-label");
+          const borderlessSettings = {
+            decBorderTop: getComputedStyle(recDec).borderTopWidth,
+            decBg: getComputedStyle(recDec).backgroundColor,
+            incBorderTop: getComputedStyle(recInc).borderTopWidth,
+            incBg: getComputedStyle(recInc).backgroundColor,
+            concBorderTop: getComputedStyle(concBadge).borderTopWidth,
+            concBg: getComputedStyle(concBadge).backgroundColor,
+            concShadow: getComputedStyle(concBadge).boxShadow,
+            concTabNums: getComputedStyle(concBadge).fontVariantNumeric,
+            speedBorderTop: getComputedStyle(speedBadge).borderTopWidth,
+            speedBg: getComputedStyle(speedBadge).backgroundColor,
+            speedShadow: getComputedStyle(speedBadge).boxShadow,
+            speedTabNums: getComputedStyle(speedBadge).fontVariantNumeric,
+          };
           recInc.click();
           recInc.click();
           const afterInc = recInp.value;
@@ -320,6 +336,7 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
             afterInc,
             afterDec,
             savedReconnect,
+            borderlessSettings,
             legacyState,
           });
           document.body.appendChild(out);
@@ -395,6 +412,14 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
         assert rep["afterInc"] == "5"
         assert rep["afterDec"] == "4"
         assert rep["savedReconnect"] == 4
+
+        bs = rep["borderlessSettings"]
+        assert bs["decBorderTop"] == "0px" and bs["decBg"] == "rgba(0, 0, 0, 0)"
+        assert bs["incBorderTop"] == "0px" and bs["incBg"] == "rgba(0, 0, 0, 0)"
+        assert bs["concBorderTop"] == "0px" and bs["concBg"] == "rgba(0, 0, 0, 0)" and bs["concShadow"] == "none"
+        assert "tabular-nums" in bs["concTabNums"]
+        assert bs["speedBorderTop"] == "0px" and bs["speedBg"] == "rgba(0, 0, 0, 0)" and bs["speedShadow"] == "none"
+        assert "tabular-nums" in bs["speedTabNums"]
 
         assert rep["legacyState"]["val"] == "60"
         assert rep["legacyState"]["hasDuplicatePill"] is False

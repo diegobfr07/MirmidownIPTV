@@ -109,7 +109,17 @@ def test_home_sidebar_counts_and_borderless_controls_in_edge() -> None:
             thumb_url: "",
             is_favorite: false,
           },
-          continue_watching: [],
+          continue_watching: [
+            {
+              media_item_id: 500,
+              title: "Filme Destaque (2025)",
+              media_type: "movie",
+              category: "Ação",
+              thumb_url: "",
+              position_seconds: 120,
+              progress_pct: 25,
+            },
+          ],
           favorites: [],
           live_preview: makeLiveItems(10),
           movies_preview: [],
@@ -129,10 +139,14 @@ def test_home_sidebar_counts_and_borderless_controls_in_edge() -> None:
           await window.MirmidownApp.navigate("home");
           await new Promise((r) => setTimeout(r, 120));
 
-          // 1. Hero sem pilulas de contagem (Canais, Filmes, Series)
+          // 1. Hero sem pilulas de contagem (Canais, Filmes, Series) + selo ULTIMO VISUALIZADO sem borda
           const hero = document.querySelector("#view-home .hero-banner");
           const heroText = hero ? hero.textContent : "";
-          const heroStatPillCount = hero ? hero.querySelectorAll(".stat-pill").length : -1;
+          const heroStatPillCount = hero ? hero.querySelectorAll(".stat-pill:not(.stat-pill-history)").length : -1;
+          const histTag = hero ? hero.querySelector(".stat-pill-history") : null;
+          const histTagStyle = histTag ? getComputedStyle(histTag) : null;
+          const resumeBtn = document.querySelector("#view-home .btn-resume-pill");
+          const resumeBtnStyle = resumeBtn ? getComputedStyle(resumeBtn) : null;
 
           // 2. Rodape da sidebar com os 3 contadores centralizados acima de Online
           const card = document.getElementById("active-source-card");
@@ -215,6 +229,10 @@ def test_home_sidebar_counts_and_borderless_controls_in_edge() -> None:
           out.textContent = JSON.stringify({
             heroHasCountsText: /Canais|Filmes|Séries/.test(heroText),
             heroStatPillCount,
+            histTagBorderTop: histTagStyle ? histTagStyle.borderTopWidth : null,
+            histTagBg: histTagStyle ? histTagStyle.backgroundColor : null,
+            resumeBtnBorderTop: resumeBtnStyle ? resumeBtnStyle.borderTopWidth : null,
+            resumeBtnBg: resumeBtnStyle ? resumeBtnStyle.backgroundColor : null,
             sidebarMetrics,
             heroBtns,
             arrows,
@@ -264,9 +282,13 @@ def test_home_sidebar_counts_and_borderless_controls_in_edge() -> None:
         assert m, "HOME_SIDEBAR_RESULT not found"
         data = json.loads(m.group(1))
 
-        # 1. Hero sem pilulas de contagem
+        # 1. Hero sem pilulas de contagem; selo ULTIMO VISUALIZADO e botao Assistir/Retomar sem borda
         assert data["heroHasCountsText"] is False
         assert data["heroStatPillCount"] == 0
+        assert data["histTagBorderTop"] == "0px"
+        assert data["histTagBg"] == "rgba(0, 0, 0, 0)"
+        assert data["resumeBtnBorderTop"] == "0px"
+        assert data["resumeBtnBg"] == "rgba(0, 0, 0, 0)"
 
         # 2. Contadores na sidebar acima de Online e centralizados
         sm = data["sidebarMetrics"]
