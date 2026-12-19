@@ -145,13 +145,14 @@ def test_fullscreen_css_js_100vw_100vh_and_hud_overlay_without_setbounds(tmp_pat
     css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
     player_js = (PROJECT_ROOT / "web" / "js" / "player.js").read_text(encoding="utf-8")
 
-    # 1. Regras CSS de tela cheia: video 100vw x 100vh (z-index: 1) e HUD flutuante sobreposto (z-index: 20)
+    # 1. Regras CSS de tela cheia: video 100vw x 100vh (z-index: 1) e HUD flutuante transparente sobreposto (z-index: 20)
     assert "#view-player.is-fullscreen #video-viewport" in css
     assert "width: 100vw;" in css
     assert "height: 100vh;" in css
     assert "#view-player.is-fullscreen #player-header" in css
     assert "#view-player.is-fullscreen #player-controls" in css
-    assert "rgba(10, 7, 18, 0.84)" in css
+    assert "rgba(8, 5, 16, 0.88)" in css
+    assert "transparent 100%" in css
 
     # 2. player.js aplica classe is-fullscreen e atualiza sobreposicao do HUD sem alterar bounds no auto-hide
     assert 'els.view.classList.toggle("is-fullscreen", state.isFullscreen)' in player_js

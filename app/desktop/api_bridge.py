@@ -2022,6 +2022,7 @@ class ApiBridge:
             try:
                 self._window.toggle_fullscreen()
                 self._is_fullscreen = target
+                self._mpv_host.sync_after_fullscreen_toggle(self._is_fullscreen)
             except Exception:
                 pass
         return {"ok": True, "fullscreen": self._is_fullscreen}

@@ -382,6 +382,80 @@ class NativeMpvHost:
     def restored_bounds(self) -> tuple[int, int, int, int] | None:
         return self._restored_bounds
 
+    def _ensure_transparent_overlay_unlocked(self, panel: Any) -> None:
+        """Mantem WebView2 transparente na frente e painel libmpv atras na thread proprietaria WinForms."""
+        panel.SendToBack()
+        webview_ctrl = self._webview
+        if webview_ctrl is None and self._native_form is not None:
+            webview_ctrl = self._resolve_webview_control(self._native_form)
+            if webview_ctrl is not None and not getattr(webview_ctrl, "IsDisposed", False):
+                self._webview = webview_ctrl
+        if webview_ctrl is not None and not getattr(webview_ctrl, "IsDisposed", False):
+            try:
+                import System.Drawing as Drawing  # type: ignore[import-not-found]
+
+                webview_ctrl.DefaultBackgroundColor = Drawing.Color.Transparent
+            except Exception:
+                pass
+            webview_ctrl.BringToFront()
+
+    def sync_after_fullscreen_toggle(self, is_fullscreen: bool) -> None:
+        """Ressincroniza bounds, visibilidade, Z-order e transparencia WebView2 apos alternar tela cheia."""
+        self._window_resize_seq += 1
+        if self._popup_open:
+            self.close_native_popup_menu()
+        native_form = self._native_form
+        if native_form is None:
+            return
+
+        fs_active = bool(is_fullscreen)
+
+        def _sync_fs() -> None:
+            form = self._native_form
+            panel = self._panel
+            if form is None or getattr(form, "IsDisposed", False):
+                return
+            if not fs_active:
+                try:
+                    handle = getattr(form, "Handle", None)
+                    if handle is not None:
+                        apply_windows_dwm_chrome(int(handle.ToInt64()))
+                except Exception:
+                    pass
+            if panel is None or getattr(panel, "IsDisposed", False):
+                return
+            with self._lock:
+                visible = self._visible
+                ix, iy, iw, ih = self._base_bounds
+                itop, ibottom = self._hud_insets
+            if not visible:
+                return
+            try:
+                cs = getattr(form, "ClientSize", None)
+                if cs is not None:
+                    cw = max(1, int(cs.Width))
+                    ch = max(1, int(cs.Height))
+                    if fs_active:
+                        panel.SetBounds(0, 0, cw, ch)
+                        with self._lock:
+                            self._base_bounds = (0, 0, cw, ch)
+                            self._last_applied = (0, 0, cw, ch, True)
+                        iw, ih = cw, ch
+                if self._transparent_webview_mode:
+                    self._apply_panel_region_unlocked(panel, iw, ih, 0, 0)
+                    if not panel.Visible:
+                        panel.Visible = True
+                    self._ensure_transparent_overlay_unlocked(panel)
+                else:
+                    self._apply_panel_region_unlocked(panel, iw, ih, itop if fs_active else 0, ibottom if fs_active else 0)
+                    if not panel.Visible:
+                        panel.Visible = True
+                    panel.BringToFront()
+            except Exception as exc:
+                logger.debug("Aviso ao sincronizar painel libmpv apos toggle_fullscreen: %s", exc)
+
+        self._run_on_owner_thread(_sync_fs)
+
     def notify_window_resized(self) -> None:
         """Registra redimensionamento/transicao Maximizar<->Restaurar e sincroniza painel na thread UI."""
         self._window_resize_seq += 1
@@ -396,12 +470,14 @@ class NativeMpvHost:
             panel = self._panel
             if form is None or getattr(form, "IsDisposed", False):
                 return
-            try:
-                handle = getattr(form, "Handle", None)
-                if handle is not None:
-                    apply_windows_dwm_chrome(int(handle.ToInt64()))
-            except Exception:
-                pass
+            is_fs = bool(getattr(form, "is_fullscreen", False))
+            if not is_fs:
+                try:
+                    handle = getattr(form, "Handle", None)
+                    if handle is not None:
+                        apply_windows_dwm_chrome(int(handle.ToInt64()))
+                except Exception:
+                    pass
             if panel is None or getattr(panel, "IsDisposed", False):
                 return
             with self._lock:
@@ -416,12 +492,15 @@ class NativeMpvHost:
                     cw = max(1, int(cs.Width))
                     ch = max(1, int(cs.Height))
                     # Se o video ocupa a janela toda (fullscreen), ajusta imediatamente ao novo ClientSize
-                    if ix == 0 and iy == 0 and (itop > 0 or ibottom > 0 or (iw >= cw - 8 and ih >= ch - 8)):
+                    if is_fs or (ix == 0 and iy == 0 and (itop > 0 or ibottom > 0 or (iw >= cw - 8 and ih >= ch - 8))):
                         panel.SetBounds(0, 0, cw, ch)
                         with self._lock:
                             self._base_bounds = (0, 0, cw, ch)
                             self._last_applied = (0, 0, cw, ch, True)
-                        self._apply_panel_region_unlocked(panel, cw, ch, itop, ibottom)
+                        if self._transparent_webview_mode:
+                            self._apply_panel_region_unlocked(panel, cw, ch, 0, 0)
+                        else:
+                            self._apply_panel_region_unlocked(panel, cw, ch, itop, ibottom)
                     else:
                         clamped_w = max(1, min(iw, max(1, cw - ix)))
                         clamped_h = max(1, min(ih, max(1, ch - iy)))
@@ -430,10 +509,12 @@ class NativeMpvHost:
                             with self._lock:
                                 self._base_bounds = (ix, iy, clamped_w, clamped_h)
                                 self._last_applied = (ix, iy, clamped_w, clamped_h, True)
+                        if self._transparent_webview_mode:
+                            self._apply_panel_region_unlocked(panel, clamped_w, clamped_h, 0, 0)
+                if not panel.Visible:
+                    panel.Visible = True
                 if self._transparent_webview_mode:
-                    panel.SendToBack()
-                    if self._webview is not None and not getattr(self._webview, "IsDisposed", False):
-                        self._webview.BringToFront()
+                    self._ensure_transparent_overlay_unlocked(panel)
                 else:
                     panel.BringToFront()
             except Exception as exc:
@@ -702,9 +783,7 @@ class NativeMpvHost:
                         self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
                         if not panel.Visible:
                             panel.Visible = True
-                        panel.SendToBack()
-                        if self._webview is not None and not getattr(self._webview, "IsDisposed", False):
-                            self._webview.BringToFront()
+                        self._ensure_transparent_overlay_unlocked(panel)
                     else:
                         self._apply_panel_region_unlocked(panel, int(iw), int(ih), itop, ibottom)
                         if not panel.Visible:

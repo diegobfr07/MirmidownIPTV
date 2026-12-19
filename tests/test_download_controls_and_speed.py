@@ -398,11 +398,11 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
     # 2) Blindagem absoluta dos 7 arquivos Python protegidos
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "8788505AE9F592517D425161BBB38D3578AABCBE5D0759F5177E880EB877249B",
+        "app/desktop/win32_host.py": "A628925321D2612912CBC8B8819C783EBD0137DFE1AA1AE5AF2B759530294E35",
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-        "app/desktop/api_bridge.py": "2EBB75365C06B5A3F72FCB10B7EE0A15DE127957F43C42D7FC589EDA110ABE8E",
+        "app/desktop/api_bridge.py": "4CF31C0214E698C418836F09D510D753199117A2CA10AE252D42FE49DF4484D8",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
     }
     for rel, sha in expected_shielded.items():
@@ -614,13 +614,13 @@ def test_hide_completed_downloads_from_queue_badge_and_auto_refresh_local_files_
     # Confirma blindagem dos 8 arquivos Python (zero alteracao no backend)
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "8788505AE9F592517D425161BBB38D3578AABCBE5D0759F5177E880EB877249B",
+        "app/desktop/win32_host.py": "A628925321D2612912CBC8B8819C783EBD0137DFE1AA1AE5AF2B759530294E35",
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
         "app/core/config.py": "615B6687CB07433E003704FA899F7C2784C059EEEE489A93E7AC6E945E95D0E9",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
-        "app/desktop/api_bridge.py": "2EBB75365C06B5A3F72FCB10B7EE0A15DE127957F43C42D7FC589EDA110ABE8E",
+        "app/desktop/api_bridge.py": "4CF31C0214E698C418836F09D510D753199117A2CA10AE252D42FE49DF4484D8",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

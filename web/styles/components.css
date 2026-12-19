@@ -2342,7 +2342,7 @@ input[type="number"]::-webkit-outer-spin-button {
   transition: opacity 0.22s ease, visibility 0.22s ease;
 }
 
-/* Tela cheia: video ocupa 100vw x 100vh sem tarjas artificiais e HUD flutua sobreposto */
+/* Tela cheia: video ocupa 100vw x 100vh transparente sobre libmpv e HUD flutua identico ao modo janela */
 .app-shell.player-fullscreen .player-view.active,
 #view-player.is-fullscreen.active,
 #view-player:fullscreen.active {
@@ -2351,7 +2351,11 @@ input[type="number"]::-webkit-outer-spin-button {
   width: 100vw;
   height: 100vh;
   z-index: 40;
-  background: #000000;
+  background: transparent;
+}
+
+#view-player:fullscreen::backdrop {
+  background: transparent;
 }
 
 .app-shell.player-fullscreen #video-viewport,
@@ -2361,6 +2365,7 @@ input[type="number"]::-webkit-outer-spin-button {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  background: transparent;
   z-index: 1;
 }
 
@@ -2372,9 +2377,9 @@ input[type="number"]::-webkit-outer-spin-button {
   left: 0;
   right: 0;
   z-index: 20;
-  background: linear-gradient(180deg, rgba(10, 7, 18, 0.90) 0%, rgba(10, 7, 18, 0.84) 100%);
-  backdrop-filter: var(--blur-glass);
-  border-bottom: 1px solid rgba(168, 85, 247, 0.28);
+  background: linear-gradient(180deg, rgba(8, 5, 16, 0.88) 0%, rgba(8, 5, 16, 0.48) 68%, transparent 100%);
+  backdrop-filter: none;
+  border-bottom: none;
   transition: opacity 0.22s ease, visibility 0.22s ease;
 }
 
@@ -2396,9 +2401,9 @@ input[type="number"]::-webkit-outer-spin-button {
   left: 0;
   right: 0;
   z-index: 20;
-  background: linear-gradient(0deg, rgba(10, 7, 18, 0.92) 0%, rgba(10, 7, 18, 0.84) 100%);
-  backdrop-filter: var(--blur-glass);
-  border-top: 1px solid rgba(168, 85, 247, 0.28);
+  background: linear-gradient(0deg, rgba(8, 5, 16, 0.92) 0%, rgba(8, 5, 16, 0.56) 68%, transparent 100%);
+  backdrop-filter: none;
+  border-top: none;
   transition: opacity 0.22s ease, visibility 0.22s ease;
 }
 
