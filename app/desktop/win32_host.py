@@ -1,0 +1,1228 @@
+"""Integracao nativa Win32 (DWM Windows 11 + janela filha nativa assincrona para libmpv sobre WebView2)."""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+logger = logging.getLogger("mirmidown.win32")
+
+DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+DWMWA_WINDOW_CORNER_PREFERENCE = 33
+DWMWA_BORDER_COLOR = 34
+DWMWA_CAPTION_COLOR = 35
+DWMWA_TEXT_COLOR = 36
+
+DWMWCP_ROUND = 2
+DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+
+# Dimensoes restauradas (Normal) e minimas da janela principal
+DEFAULT_RESTORED_WIDTH = 1360
+DEFAULT_RESTORED_HEIGHT = 820
+MIN_WINDOW_WIDTH = 1024
+MIN_WINDOW_HEIGHT = 640
+
+# COLORREF em formato BGR (0x00BBGGRR) — Identidade Roxo & Obsidiana
+DWM_CAPTION_COLOR_BGR = 0x0012070B        # #0B0712
+DWM_BORDER_COLOR_BGR = 0x00462238         # #382246 (roxo-escuro sutil ao restaurar)
+DWM_POPUP_BORDER_COLOR_BGR = 0x007A2D42   # #422D7A (borda 1px roxo-escuro sutil nos popups nativos)
+DWM_TEXT_COLOR_BGR = 0x00FFF8FA           # #FAF8FF
+
+# Paleta Roxo & Obsidiana dos menus popup do player (zero azul classico do Windows)
+POPUP_BG_RGB = (18, 13, 34)               # #120D22
+POPUP_BORDER_RGB = (66, 45, 122)          # #422D7A
+POPUP_HOVER_RGB = (35, 24, 68)            # #231844
+POPUP_SELECTED_RGB = (54, 34, 108)        # #36226C
+POPUP_SELECTED_BORDER_RGB = (139, 92, 246)# #8B5CF6
+POPUP_CHECK_RGB = (192, 132, 252)         # #C084FC
+POPUP_TOGGLE_GUARD_SECS = 0.450           # 450ms contra reabertura acidental no mesmo botao
+
+WM_SETICON = 0x0080
+ICON_SMALL = 0
+ICON_BIG = 1
+IMAGE_ICON = 1
+LR_LOADFROMFILE = 0x0010
+
+
+_SHARED_DARK_PURPLE_COLOR_TABLE_CLS: Any = None
+_SHARED_PURE_PURPLE_RENDERER_CLS: Any = None
+
+
+def enable_per_monitor_dpi_awareness() -> str:
+    """Ativa Per-Monitor DPI Awareness V2 antes de inicializar WinForms/WebView2 para barra de titulo proporcional."""
+    if sys.platform != "win32":
+        return "non_windows"
+    try:
+        user32 = ctypes.windll.user32
+        user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetProcessDpiAwarenessContext.restype = ctypes.c_bool
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)):
+            return "per_monitor_v2"
+    except Exception:
+        pass
+    try:
+        shcore = ctypes.windll.shcore
+        hr = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
+        if hr in (0, -2147024891):  # S_OK ou E_ACCESSDENIED (ja configurado)
+            return "per_monitor_v1"
+    except Exception:
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+        return "system_aware"
+    except Exception:
+        return "unavailable"
+
+
+def compute_restored_window_bounds(
+    work_left: int,
+    work_top: int,
+    work_width: int,
+    work_height: int,
+    *,
+    target_width: int = DEFAULT_RESTORED_WIDTH,
+    target_height: int = DEFAULT_RESTORED_HEIGHT,
+    min_width: int = MIN_WINDOW_WIDTH,
+    min_height: int = MIN_WINDOW_HEIGHT,
+) -> tuple[int, int, int, int]:
+    """Calcula retangulo restaurado (Normal) centralizado na WorkingArea, sempre menor que a tela maximizada."""
+    ww = max(640, int(work_width))
+    wh = max(480, int(work_height))
+
+    # Garante margem confortavel em relacao a area util (max ~85% x 86%), preservando 1360x820 em telas >= 1080p
+    max_w = max(min(ww - 40, min_width), int(round(ww * 0.85)))
+    max_h = max(min(wh - 40, min_height), int(round(wh * 0.86)))
+
+    w = min(int(target_width), max_w)
+    h = min(int(target_height), max_h)
+    w = max(min(min_width, ww - 24), w)
+    h = max(min(min_height, wh - 24), h)
+
+    x = int(work_left) + max(0, (ww - w) // 2)
+    y = int(work_top) + max(0, (wh - h) // 2)
+    return (x, y, w, h)
+
+
+def apply_windows_dwm_chrome(hwnd: int | None) -> dict[str, bool]:
+    """Aplica modo escuro (20/19), cantos arredondados (33=2), borda roxo-escuro (#382246) e barra (#0B0712) no HWND."""
+    results = {
+        "dark_mode": False,
+        "corner_preference": False,
+        "caption_color": False,
+        "border_color": False,
+        "text_color": False,
+    }
+    if sys.platform != "win32" or not hwnd:
+        return results
+
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        fn = dwmapi.DwmSetWindowAttribute
+    except Exception:
+        return results
+
+    def _set_attr(attr: int, raw_value: int) -> bool:
+        try:
+            val = ctypes.c_int(raw_value)
+            hr = fn(
+                ctypes.c_void_p(int(hwnd)),
+                ctypes.c_uint(attr),
+                ctypes.byref(val),
+                ctypes.sizeof(val),
+            )
+            return hr == 0
+        except Exception:
+            return False
+
+    results["dark_mode"] = _set_attr(DWMWA_USE_IMMERSIVE_DARK_MODE, 1) or _set_attr(
+        DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, 1
+    )
+    results["corner_preference"] = _set_attr(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
+    results["caption_color"] = _set_attr(DWMWA_CAPTION_COLOR, DWM_CAPTION_COLOR_BGR)
+    results["border_color"] = _set_attr(DWMWA_BORDER_COLOR, DWM_BORDER_COLOR_BGR)
+    results["text_color"] = _set_attr(DWMWA_TEXT_COLOR, DWM_TEXT_COLOR_BGR)
+    return results
+
+
+def _build_rounded_rect_path(x: int, y: int, width: int, height: int, radius: int) -> Any:
+    """Constroi GraphicsPath arredondado (System.Drawing.Drawing2D) com raio seguro."""
+    import System.Drawing.Drawing2D as Drawing2D  # type: ignore[import-not-found]
+
+    w = max(2, int(width))
+    h = max(2, int(height))
+    r = max(1, min(int(radius), w // 2, h // 2))
+    d = r * 2
+    path = Drawing2D.GraphicsPath()
+    path.AddArc(x, y, d, d, 180, 90)
+    path.AddArc(x + w - d, y, d, d, 270, 90)
+    path.AddArc(x + w - d, y + h - d, d, d, 0, 90)
+    path.AddArc(x, y + h - d, d, d, 90, 90)
+    path.CloseFigure()
+    return path
+
+
+def apply_popup_rounded_chrome(hwnd: int | None, menu: Any = None, *, radius: int = 12) -> dict[str, bool]:
+    """Aplica cantos arredondados DWM (33=2), modo escuro (20/19) e borda roxa (#7C3AED) no ContextMenuStrip."""
+    results = {
+        "dark_mode": False,
+        "corner_preference": False,
+        "border_color": False,
+        "region_fallback": False,
+    }
+    if sys.platform != "win32" or not hwnd:
+        return results
+
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        fn = dwmapi.DwmSetWindowAttribute
+
+        def _set_attr(attr: int, raw_value: int) -> bool:
+            try:
+                val = ctypes.c_int(raw_value)
+                hr = fn(
+                    ctypes.c_void_p(int(hwnd)),
+                    ctypes.c_uint(attr),
+                    ctypes.byref(val),
+                    ctypes.sizeof(val),
+                )
+                return hr == 0
+            except Exception:
+                return False
+
+        results["dark_mode"] = _set_attr(DWMWA_USE_IMMERSIVE_DARK_MODE, 1) or _set_attr(
+            DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, 1
+        )
+        results["corner_preference"] = _set_attr(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
+        results["border_color"] = _set_attr(DWMWA_BORDER_COLOR, DWM_POPUP_BORDER_COLOR_BGR)
+    except Exception:
+        pass
+
+    # Fallback de regiao arredondada gerenciada (12px) apenas se DWM Windows 11 nao estiver disponivel
+    if not results["corner_preference"] and menu is not None:
+        try:
+            import System.Drawing as Drawing  # type: ignore[import-not-found]
+
+            mw = max(4, int(menu.Width))
+            mh = max(4, int(menu.Height))
+            path = _build_rounded_rect_path(0, 0, mw, mh, radius)
+            try:
+                new_rgn = Drawing.Region(path)
+                old_rgn = getattr(menu, "Region", None)
+                menu.Region = new_rgn
+                if old_rgn is not None:
+                    try:
+                        old_rgn.Dispose()
+                    except Exception:
+                        pass
+                results["region_fallback"] = True
+            finally:
+                path.Dispose()
+        except Exception:
+            pass
+    return results
+
+
+def set_window_icon_from_ico(hwnd: int | None, ico_path: Path) -> bool:
+    """Aplica o icone .ico na barra de titulo e na barra de tarefas do HWND Win32 via PostMessageW assincrono."""
+    if sys.platform != "win32" or not hwnd or not ico_path.exists():
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        user32.LoadImageW.restype = ctypes.c_void_p
+        hicon_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        hicon_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        if hicon_big:
+            user32.PostMessageW(ctypes.c_void_p(int(hwnd)), WM_SETICON, ICON_BIG, ctypes.c_void_p(hicon_big))
+        if hicon_small:
+            user32.PostMessageW(ctypes.c_void_p(int(hwnd)), WM_SETICON, ICON_SMALL, ctypes.c_void_p(hicon_small))
+        return bool(hicon_big or hicon_small)
+    except Exception as exc:
+        logger.warning("Aviso ao aplicar icone na janela Win32: %s", exc)
+        return False
+
+
+def get_webview_hwnd(window: Any) -> int | None:
+    """Extrai o HWND nativo de uma janela pywebview no Windows."""
+    if sys.platform != "win32" or window is None:
+        return None
+    try:
+        native = getattr(window, "native", None)
+        if native is not None:
+            handle = getattr(native, "Handle", None)
+            if handle is not None:
+                val = int(handle.ToInt64())
+                if val:
+                    return val
+    except Exception:
+        pass
+    try:
+        title = getattr(window, "title", "")
+        if title:
+            hwnd = ctypes.windll.user32.FindWindowW(None, str(title))
+            if hwnd:
+                return int(hwnd)
+    except Exception:
+        pass
+    return None
+
+
+class NativeMpvHost:
+    """Gerencia painel/janela filha Win32 nativa para o libmpv exclusivamente na thread proprietaria do WinForms.
+
+    - Zero chamadas cross-thread a SetWindowPos ou SetWindowRgn.
+    - Deduplicacao de bounds identicos (HWND imovel durante menus e auto-hide).
+    - Zero evaluate_js dentro de callbacks WinForms (ponteiro e duplo-clique via estado atomico).
+    """
+
+    def __init__(
+        self,
+        *,
+        on_pointer_move: Callable[[], None] | None = None,
+        on_double_click: Callable[[], None] | None = None,
+    ) -> None:
+        self._window: Any = None
+        self._native_form: Any = None
+        self._panel: Any = None
+        self._hwnd: int | None = None
+        self._visible = False
+        self._base_bounds: tuple[int, int, int, int] = (0, 0, 1, 1)
+        self._last_applied: tuple[int, int, int, int, bool] | None = None
+        self._hud_insets: tuple[int, int] = (0, 0)
+        self._ui_dispatch_count: int = 0
+        self._window_resize_seq: int = 0
+        self._restored_bounds: tuple[int, int, int, int] | None = None
+        self._form_resize_hooked: bool = False
+        self._last_pointer_activity_ms: int = 0
+        self._last_pointer_pos: tuple[int, int] | None = None
+        self._double_click_seq: int = 0
+        self._active_popup_menu: Any = None
+        self._popup_open: bool = False
+        self._active_popup_kind: str | None = None
+        self._last_closed_popup_kind: str | None = None
+        self._last_closed_popup_ts: float = 0.0
+        self._popup_renderer_cache: Any = None
+        self._last_popup_request: dict[str, Any] | None = None
+        self._on_pointer_move = on_pointer_move
+        self._on_double_click = on_double_click
+        self._lock = threading.RLock()
+
+    @property
+    def wid(self) -> int | None:
+        return self._hwnd
+
+    @property
+    def is_visible(self) -> bool:
+        return self._visible
+
+    @property
+    def effective_bounds(self) -> tuple[int, int, int, int]:
+        return self._base_bounds
+
+    @property
+    def ui_dispatch_count(self) -> int:
+        return self._ui_dispatch_count
+
+    @property
+    def is_popup_open(self) -> bool:
+        return self._popup_open
+
+    @property
+    def last_popup_request(self) -> dict[str, Any] | None:
+        return self._last_popup_request
+
+    @property
+    def last_pointer_activity_ms(self) -> int:
+        return self._last_pointer_activity_ms
+
+    @property
+    def double_click_seq(self) -> int:
+        return self._double_click_seq
+
+    @property
+    def window_resize_seq(self) -> int:
+        return self._window_resize_seq
+
+    @property
+    def restored_bounds(self) -> tuple[int, int, int, int] | None:
+        return self._restored_bounds
+
+    def notify_window_resized(self) -> None:
+        """Registra redimensionamento/transicao Maximizar<->Restaurar e sincroniza painel na thread UI."""
+        self._window_resize_seq += 1
+        native_form = self._native_form
+        if native_form is None:
+            return
+
+        def _sync_after_resize() -> None:
+            form = self._native_form
+            panel = self._panel
+            if form is None or getattr(form, "IsDisposed", False):
+                return
+            try:
+                handle = getattr(form, "Handle", None)
+                if handle is not None:
+                    apply_windows_dwm_chrome(int(handle.ToInt64()))
+            except Exception:
+                pass
+            if panel is None or getattr(panel, "IsDisposed", False):
+                return
+            with self._lock:
+                visible = self._visible
+                ix, iy, iw, ih = self._base_bounds
+                itop, ibottom = self._hud_insets
+            if not visible:
+                return
+            try:
+                cs = getattr(form, "ClientSize", None)
+                if cs is not None:
+                    cw = max(1, int(cs.Width))
+                    ch = max(1, int(cs.Height))
+                    # Se o video ocupa a janela toda (fullscreen), ajusta imediatamente ao novo ClientSize
+                    if ix == 0 and iy == 0 and (itop > 0 or ibottom > 0 or (iw >= cw - 8 and ih >= ch - 8)):
+                        panel.SetBounds(0, 0, cw, ch)
+                        with self._lock:
+                            self._base_bounds = (0, 0, cw, ch)
+                            self._last_applied = (0, 0, cw, ch, True)
+                        self._apply_panel_region_unlocked(panel, cw, ch, itop, ibottom)
+                    else:
+                        clamped_w = max(1, min(iw, max(1, cw - ix)))
+                        clamped_h = max(1, min(ih, max(1, ch - iy)))
+                        if clamped_w != iw or clamped_h != ih:
+                            panel.SetBounds(ix, iy, clamped_w, clamped_h)
+                            with self._lock:
+                                self._base_bounds = (ix, iy, clamped_w, clamped_h)
+                                self._last_applied = (ix, iy, clamped_w, clamped_h, True)
+                panel.BringToFront()
+            except Exception as exc:
+                logger.debug("Aviso ao sincronizar painel libmpv apos resize da Form: %s", exc)
+
+        self._run_on_owner_thread(_sync_after_resize)
+
+    def configure_window_bounds_and_state(
+        self,
+        native_form: Any,
+        *,
+        start_maximized: bool = True,
+    ) -> tuple[int, int, int, int] | None:
+        """Define Bounds restaurados (1360x820 centralizado) ANTES de maximizar para Restaurar/Maximizar nativo."""
+        try:
+            import System.Drawing as Drawing  # type: ignore[import-not-found]
+            import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+            native_form.MinimumSize = Drawing.Size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+            native_form.StartPosition = WinForms.FormStartPosition.Manual
+
+            screen = None
+            try:
+                screen = WinForms.Screen.FromControl(native_form)
+            except Exception:
+                screen = None
+            if screen is None:
+                screen = WinForms.Screen.PrimaryScreen
+            wa = screen.WorkingArea
+
+            rx, ry, rw, rh = compute_restored_window_bounds(wa.Left, wa.Top, wa.Width, wa.Height)
+            self._restored_bounds = (rx, ry, rw, rh)
+
+            # Define primeiro o retangulo restaurado em estado Normal para gravar rcNormalPosition no Win32
+            native_form.WindowState = WinForms.FormWindowState.Normal
+            native_form.Bounds = Drawing.Rectangle(rx, ry, rw, rh)
+            if start_maximized:
+                native_form.WindowState = WinForms.FormWindowState.Maximized
+
+            try:
+                handle = getattr(native_form, "Handle", None)
+                if handle is not None:
+                    apply_windows_dwm_chrome(int(handle.ToInt64()))
+            except Exception:
+                pass
+            logger.info(
+                "Geometria da janela configurada (restaurada=%sx%s em %s,%s; maximizada=%s)",
+                rw,
+                rh,
+                rx,
+                ry,
+                start_maximized,
+            )
+            return self._restored_bounds
+        except Exception as exc:
+            logger.warning("Aviso ao configurar geometria inicial da janela WinForms: %s", exc)
+            return None
+
+    def record_pointer_move(self, x: int | None = None, y: int | None = None) -> None:
+        """Registra movimentacao do ponteiro em memoria (O(1), sem evaluate_js nem bloqueio WinForms)."""
+        if x is not None and y is not None:
+            pos = (int(x), int(y))
+            if pos == self._last_pointer_pos:
+                return
+            self._last_pointer_pos = pos
+        self._last_pointer_activity_ms = int(time.monotonic() * 1000)
+        if self._on_pointer_move is not None:
+            try:
+                self._on_pointer_move()
+            except Exception:
+                pass
+
+    def record_double_click(self) -> None:
+        """Registra duplo-clique sobre o video via contador atomico (zero evaluate_js na thread WinForms)."""
+        self._double_click_seq += 1
+        if self._on_double_click is not None:
+            try:
+                self._on_double_click()
+            except Exception:
+                pass
+
+    def attach(self, window: Any, ico_path: Path | None = None, *, start_maximized: bool = True) -> int | None:
+        """Anexa o host nativo a janela pywebview (WinForms/WebView2), configura bounds/maximizar e DWM Windows 11."""
+        self._window = window
+        if sys.platform != "win32" or window is None:
+            return None
+
+        parent_hwnd = get_webview_hwnd(window)
+        if parent_hwnd:
+            apply_windows_dwm_chrome(parent_hwnd)
+            if ico_path is not None:
+                set_window_icon_from_ico(parent_hwnd, ico_path)
+
+        native_form = getattr(window, "native", None)
+        if native_form is None:
+            return None
+        self._native_form = native_form
+
+        created_evt = threading.Event()
+
+        def _create_panel() -> None:
+            try:
+                import System.Drawing as Drawing  # type: ignore[import-not-found]
+                import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+                if ico_path is not None and ico_path.exists():
+                    try:
+                        native_form.Icon = Drawing.Icon(str(ico_path))
+                    except Exception:
+                        pass
+
+                self.configure_window_bounds_and_state(native_form, start_maximized=start_maximized)
+
+                if not self._form_resize_hooked:
+                    def _handle_form_resize(_s: Any, _e: Any) -> None:
+                        self.notify_window_resized()
+
+                    native_form.Resize += _handle_form_resize
+                    native_form.SizeChanged += _handle_form_resize
+                    native_form.ClientSizeChanged += _handle_form_resize
+                    self._form_resize_hooked = True
+
+                panel = WinForms.Panel()
+                panel.BackColor = Drawing.Color.Black
+                panel.Visible = False
+                panel.SetBounds(0, 0, 1, 1)
+                panel.TabStop = False
+
+                def _handle_mouse_move(_s: Any, e: Any) -> None:
+                    self.record_pointer_move(getattr(e, "X", None), getattr(e, "Y", None))
+
+                def _handle_double_click(_s: Any, _e: Any) -> None:
+                    self.record_double_click()
+
+                panel.MouseMove += _handle_mouse_move
+                panel.DoubleClick += _handle_double_click
+
+                native_form.Controls.Add(panel)
+                panel.BringToFront()
+                hwnd_val = int(panel.Handle.ToInt64())
+                self._panel = panel
+                self._hwnd = hwnd_val
+                logger.info("Host nativo Win32 para libmpv criado (wid=%s)", hwnd_val)
+            except Exception as exc:
+                logger.warning("Nao foi possivel criar painel nativo Win32 para libmpv: %s", exc)
+            finally:
+                created_evt.set()
+
+        try:
+            import System  # type: ignore[import-not-found]
+
+            if getattr(native_form, "InvokeRequired", False):
+                native_form.BeginInvoke(System.Action(_create_panel))
+            else:
+                _create_panel()
+            created_evt.wait(timeout=3.0)
+        except Exception as exc:
+            logger.warning("Aviso ao invocar criacao de painel Win32: %s", exc)
+        return self._hwnd
+
+    def _run_on_owner_thread(self, fn: Callable[[], None]) -> bool:
+        """Despacha operacao WinForms exclusivamente para a thread proprietaria da janela via BeginInvoke."""
+        native_form = self._native_form
+        if native_form is None:
+            return False
+        if getattr(native_form, "IsDisposed", False):
+            return False
+        try:
+            if getattr(native_form, "InvokeRequired", False):
+                import System  # type: ignore[import-not-found]
+
+                native_form.BeginInvoke(System.Action(fn))
+            else:
+                fn()
+            return True
+        except Exception as exc:
+            logger.debug("Aviso ao despachar acao na thread proprietaria WinForms: %s", exc)
+            return False
+
+    @property
+    def hud_overlay_insets(self) -> tuple[int, int]:
+        return self._hud_insets
+
+    def _apply_panel_region_unlocked(self, panel: Any, iw: int, ih: int, top_px: int, bottom_px: int) -> None:
+        """Aplica regiao de recorte WinForms apenas na thread proprietaria (sem SetBounds e sem SetWindowRgn)."""
+        old_rgn = getattr(panel, "Region", None)
+        try:
+            if top_px <= 0 and bottom_px <= 0:
+                if old_rgn is not None:
+                    panel.Region = None
+                    try:
+                        old_rgn.Dispose()
+                    except Exception:
+                        pass
+                return
+            import System.Drawing as Drawing  # type: ignore[import-not-found]
+
+            vis_top = max(0, min(int(ih) - 1, int(top_px)))
+            vis_h = max(1, int(ih) - vis_top - max(0, int(bottom_px)))
+            new_rgn = Drawing.Region(Drawing.Rectangle(0, vis_top, max(1, int(iw)), vis_h))
+            panel.Region = new_rgn
+            if old_rgn is not None:
+                try:
+                    old_rgn.Dispose()
+                except Exception:
+                    pass
+        except Exception as exc:
+            logger.debug("Aviso ao atualizar regiao de sobreposicao HUD do painel: %s", exc)
+
+    def set_hud_overlay_insets(self, top_px: float, bottom_px: float) -> None:
+        """Expoe as barras flutuantes do HUD em tela cheia sem redimensionar nem chamar SetBounds no HWND."""
+        itop = max(0, int(round(top_px)))
+        ibottom = max(0, int(round(bottom_px)))
+        target_insets = (itop, ibottom)
+        with self._lock:
+            if self._hud_insets == target_insets:
+                return
+            self._hud_insets = target_insets
+            _ix, _iy, iw, ih = self._base_bounds
+            visible = self._visible
+
+        if self._panel is None or self._native_form is None or not visible:
+            return
+
+        def _apply_region() -> None:
+            panel = self._panel
+            if panel is None or getattr(panel, "IsDisposed", False):
+                return
+            self._apply_panel_region_unlocked(panel, iw, ih, itop, ibottom)
+
+        self._run_on_owner_thread(_apply_region)
+
+    def _apply_bounds_on_owner_thread(self, ix: int, iy: int, iw: int, ih: int, visible: bool) -> None:
+        """Atualiza bounds/visibilidade do Panel do libmpv exclusivamente na thread UI do WinForms."""
+        if self._panel is None or self._native_form is None:
+            return
+
+        with self._lock:
+            itop, ibottom = self._hud_insets
+
+        def _apply() -> None:
+            panel = self._panel
+            if panel is None or getattr(panel, "IsDisposed", False):
+                return
+            try:
+                if visible:
+                    panel.SetBounds(int(ix), int(iy), int(iw), int(ih))
+                    self._apply_panel_region_unlocked(panel, int(iw), int(ih), itop, ibottom)
+                    if not panel.Visible:
+                        panel.Visible = True
+                    panel.BringToFront()
+                else:
+                    self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
+                    if panel.Visible:
+                        panel.Visible = False
+            except Exception as exc:
+                logger.debug("Aviso ao aplicar bounds do painel libmpv na thread UI: %s", exc)
+
+        self._ui_dispatch_count += 1
+        self._run_on_owner_thread(_apply)
+
+    def set_viewport(self, x: float, y: float, width: float, height: float, *, visible: bool) -> None:
+        """Posiciona e exibe/oculta o host nativo na thread proprietaria com deduplicacao de bounds identicos."""
+        ix = max(0, int(round(x)))
+        iy = max(0, int(round(y)))
+        iw = max(1, int(round(width)))
+        ih = max(1, int(round(height)))
+        eff_visible = bool(visible) and iw > 2 and ih > 2
+        target = (ix, iy, iw, ih, eff_visible)
+
+        with self._lock:
+            self._base_bounds = (ix, iy, iw, ih)
+            self._visible = eff_visible
+            if self._last_applied == target:
+                return
+            self._last_applied = target
+
+        self._apply_bounds_on_owner_thread(ix, iy, iw, ih, eff_visible)
+
+    def _get_purple_menu_renderer(self) -> Any:
+        """Cria e reutiliza o renderer WinForms Roxo & Obsidiana (#120D22 / #422D7A / #231844 / #36226C / #C084FC)."""
+        global _SHARED_DARK_PURPLE_COLOR_TABLE_CLS, _SHARED_PURE_PURPLE_RENDERER_CLS
+        if self._popup_renderer_cache is not None:
+            return self._popup_renderer_cache
+        import System.Drawing as Drawing  # type: ignore[import-not-found]
+        import System.Drawing.Drawing2D as Drawing2D  # type: ignore[import-not-found]
+        import System.Drawing.Text as DrawingText  # type: ignore[import-not-found]
+        import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+        bg_dark = Drawing.Color.FromArgb(*POPUP_BG_RGB)            # #120D22
+        bg_hover = Drawing.Color.FromArgb(*POPUP_HOVER_RGB)        # #231844
+        bg_checked = Drawing.Color.FromArgb(*POPUP_SELECTED_RGB)   # #36226C
+        border_outer = Drawing.Color.FromArgb(*POPUP_BORDER_RGB)   # #422D7A
+        border_hover = Drawing.Color.FromArgb(*POPUP_SELECTED_BORDER_RGB)  # #8B5CF6
+        check_lilac = Drawing.Color.FromArgb(*POPUP_CHECK_RGB)     # #C084FC
+        text_normal = Drawing.Color.FromArgb(228, 222, 247)        # #E4DEF7
+        text_hover = Drawing.Color.FromArgb(245, 243, 255)         # #F5F3FF
+        text_checked = Drawing.Color.FromArgb(255, 255, 255)       # #FFFFFF
+
+        if _SHARED_DARK_PURPLE_COLOR_TABLE_CLS is None:
+            class DarkPurpleColorTable(WinForms.ProfessionalColorTable):
+                __namespace__ = "MirmidownWinFormsTheme"
+
+                @property
+                def ToolStripDropDownBackground(self) -> Any:
+                    return bg_dark
+
+                @property
+                def ToolStripBorder(self) -> Any:
+                    return border_outer
+
+                @property
+                def MenuBorder(self) -> Any:
+                    return border_outer
+
+                @property
+                def MenuItemBorder(self) -> Any:
+                    return border_hover
+
+                @property
+                def MenuItemSelected(self) -> Any:
+                    return bg_hover
+
+                @property
+                def MenuItemSelectedGradientBegin(self) -> Any:
+                    return bg_hover
+
+                @property
+                def MenuItemSelectedGradientEnd(self) -> Any:
+                    return bg_hover
+
+                @property
+                def ImageMarginGradientBegin(self) -> Any:
+                    return bg_dark
+
+                @property
+                def ImageMarginGradientMiddle(self) -> Any:
+                    return bg_dark
+
+                @property
+                def ImageMarginGradientEnd(self) -> Any:
+                    return bg_dark
+
+                @property
+                def CheckBackground(self) -> Any:
+                    return bg_checked
+
+                @property
+                def CheckSelectedBackground(self) -> Any:
+                    return bg_hover
+
+                @property
+                def CheckPressedBackground(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonSelectedBorder(self) -> Any:
+                    return border_hover
+
+                @property
+                def ButtonCheckedHighlight(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonCheckedHighlightBorder(self) -> Any:
+                    return border_outer
+
+                @property
+                def ButtonCheckedGradientBegin(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonCheckedGradientMiddle(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonCheckedGradientEnd(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonSelectedHighlight(self) -> Any:
+                    return bg_hover
+
+                @property
+                def ButtonSelectedHighlightBorder(self) -> Any:
+                    return border_hover
+
+                @property
+                def ButtonPressedBorder(self) -> Any:
+                    return border_hover
+
+                @property
+                def ButtonPressedHighlight(self) -> Any:
+                    return bg_checked
+
+                @property
+                def ButtonPressedHighlightBorder(self) -> Any:
+                    return border_hover
+
+                @property
+                def SeparatorDark(self) -> Any:
+                    return border_outer
+
+                @property
+                def SeparatorLight(self) -> Any:
+                    return bg_dark
+
+            _SHARED_DARK_PURPLE_COLOR_TABLE_CLS = DarkPurpleColorTable
+
+        if _SHARED_PURE_PURPLE_RENDERER_CLS is None:
+            class PurePurpleMenuRenderer(WinForms.ToolStripRenderer):
+                """Renderer 100% owner-drawn sobre ToolStripRenderer (zero pintura azul/cinza do Windows)."""
+
+                __namespace__ = "MirmidownWinFormsTheme"
+
+                def __init__(self, ct: Any) -> None:
+                    super().__init__()
+                    self._ct = ct
+                    self.RoundedEdges = False
+
+                @property
+                def ColorTable(self) -> Any:
+                    return self._ct
+
+                def OnRenderItemCheck(self, e: Any) -> None:
+                    # No-op puro: impede qualquer checkbox/borda "C" azul do WinForms
+                    return
+
+                def OnRenderImageMargin(self, e: Any) -> None:
+                    # No-op puro: zero margem esquerda padrao do Windows
+                    return
+
+            _SHARED_PURE_PURPLE_RENDERER_CLS = PurePurpleMenuRenderer
+
+        color_table = _SHARED_DARK_PURPLE_COLOR_TABLE_CLS()
+        color_table.UseSystemColors = False
+        renderer = _SHARED_PURE_PURPLE_RENDERER_CLS(color_table)
+
+        def _is_entry_selected(item: Any) -> bool:
+            tag = getattr(item, "Tag", None)
+            if isinstance(tag, dict):
+                return bool(tag.get("selected", False))
+            return False
+
+        def _entry_label(item: Any) -> str:
+            tag = getattr(item, "Tag", None)
+            if isinstance(tag, dict) and "label" in tag:
+                return str(tag["label"])
+            return str(getattr(item, "Text", "") or "")
+
+        def _on_render_bg(_s: Any, e: Any) -> None:
+            e.Graphics.TextRenderingHint = DrawingText.TextRenderingHint.AntiAliasGridFit
+            brush = Drawing.SolidBrush(bg_dark)
+            try:
+                e.Graphics.FillRectangle(brush, e.AffectedBounds)
+            finally:
+                brush.Dispose()
+
+        def _on_render_image_margin(_s: Any, _e: Any) -> None:
+            # No-op puro: ShowImageMargin=False e zero pintura de margem
+            return
+
+        def _on_render_border(_s: Any, e: Any) -> None:
+            # Borda externa 1px arredondada (radius 12px) em #422D7A — zero linha azul ou cinza do Windows
+            bounds = e.AffectedBounds
+            w = max(2, int(bounds.Width) - 1)
+            h = max(2, int(bounds.Height) - 1)
+            g = e.Graphics
+            prev_mode = g.SmoothingMode
+            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            path = _build_rounded_rect_path(0, 0, w, h, 12)
+            pen = Drawing.Pen(border_outer, 1.0)
+            try:
+                g.DrawPath(pen, path)
+            finally:
+                pen.Dispose()
+                path.Dispose()
+                g.SmoothingMode = prev_mode
+
+        def _on_render_item_bg(_s: Any, e: Any) -> None:
+            item = e.Item
+            w = max(1, int(item.Width))
+            h = max(1, int(item.Height))
+            full_rect = Drawing.Rectangle(0, 0, w, h)
+            is_hovered = bool(getattr(item, "Selected", False))
+            is_checked = _is_entry_selected(item)
+
+            g = e.Graphics
+            base_brush = Drawing.SolidBrush(bg_dark)
+            try:
+                g.FillRectangle(base_brush, full_rect)
+            finally:
+                base_brush.Dispose()
+
+            if is_checked or is_hovered:
+                # Selecionado: pilula #36226C + borda 1px #8B5CF6; hover puro: pilula #231844 sem visto
+                fill_color = (
+                    Drawing.Color.FromArgb(64, 41, 126)
+                    if (is_checked and is_hovered)
+                    else (bg_checked if is_checked else bg_hover)
+                )
+                prev_mode = g.SmoothingMode
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                path = _build_rounded_rect_path(
+                    6,
+                    2,
+                    max(10, w - 13),
+                    max(10, h - 5),
+                    8,
+                )
+                brush = Drawing.SolidBrush(fill_color)
+                try:
+                    g.FillPath(brush, path)
+                    if is_checked:
+                        pen = Drawing.Pen(border_hover, 1.0)
+                        try:
+                            g.DrawPath(pen, path)
+                        finally:
+                            pen.Dispose()
+                finally:
+                    brush.Dispose()
+                    path.Dispose()
+                    g.SmoothingMode = prev_mode
+
+            if is_checked:
+                # Unico visto vetorial ("V") destacado e nitido (2.2px, anti-aliased, #C084FC), sem caixa nem borda azul
+                prev_mode = g.SmoothingMode
+                g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                cy = h / 2.0
+                pen = Drawing.Pen(check_lilac, 2.2)
+                try:
+                    pen.StartCap = Drawing2D.LineCap.Round
+                    pen.EndCap = Drawing2D.LineCap.Round
+                    pen.LineJoin = Drawing2D.LineJoin.Round
+                    p1 = Drawing.PointF(16.0, float(cy + 0.5))
+                    p2 = Drawing.PointF(20.0, float(cy + 4.2))
+                    p3 = Drawing.PointF(26.5, float(cy - 3.8))
+                    g.DrawLines(pen, [p1, p2, p3])
+                finally:
+                    pen.Dispose()
+                    g.SmoothingMode = prev_mode
+
+            # Desenho direto do texto (DisplayStyle=None evita pintura duplicada do WinForms)
+            lbl = _entry_label(item)
+            if lbl:
+                prev_hint = g.TextRenderingHint
+                g.TextRenderingHint = DrawingText.TextRenderingHint.AntiAliasGridFit
+                txt_color = text_checked if is_checked else (text_hover if is_hovered else text_normal)
+                txt_brush = Drawing.SolidBrush(txt_color)
+                sf = Drawing.StringFormat()
+                sf.Alignment = Drawing.StringAlignment.Near
+                sf.LineAlignment = Drawing.StringAlignment.Center
+                sf.Trimming = Drawing.StringTrimming.EllipsisCharacter
+                sf.FormatFlags = Drawing.StringFormatFlags.NoWrap
+                try:
+                    text_rect = Drawing.RectangleF(36.0, 0.0, float(max(24, w - 48)), float(h))
+                    g.DrawString(lbl, item.Font, txt_brush, text_rect, sf)
+                finally:
+                    sf.Dispose()
+                    txt_brush.Dispose()
+                    g.TextRenderingHint = prev_hint
+
+        def _on_render_item_check(_s: Any, _e: Any) -> None:
+            # No-op puro: visto desenhado exclusivamente em _on_render_item_bg
+            return
+
+        def _on_render_item_text(_s: Any, e: Any) -> None:
+            e.Graphics.TextRenderingHint = DrawingText.TextRenderingHint.AntiAliasGridFit
+            item = e.Item
+            if _is_entry_selected(item):
+                e.TextColor = text_checked
+            elif bool(getattr(item, "Selected", False)):
+                e.TextColor = text_hover
+            else:
+                e.TextColor = text_normal
+
+        renderer.RenderToolStripBackground += _on_render_bg
+        renderer.RenderImageMargin += _on_render_image_margin
+        renderer.RenderToolStripBorder += _on_render_border
+        renderer.RenderMenuItemBackground += _on_render_item_bg
+        renderer.RenderItemCheck += _on_render_item_check
+        renderer.RenderItemText += _on_render_item_text
+
+        self._popup_renderer_cache = renderer
+        return renderer
+
+    @property
+    def active_popup_kind(self) -> str | None:
+        return self._active_popup_kind if self._popup_open else None
+
+    def should_suppress_reopen(self, kind: str, *, now_mono: float | None = None) -> bool:
+        """Retorna True se o seletor ja esta aberto ou foi fechado ha menos de 280ms (toggle real no mesmo botao)."""
+        norm = str(kind or "").strip().lower()
+        if not norm:
+            return False
+        now = time.monotonic() if now_mono is None else float(now_mono)
+        with self._lock:
+            if self._popup_open and self._active_popup_kind == norm:
+                return True
+            if (
+                self._last_closed_popup_kind == norm
+                and (now - self._last_closed_popup_ts) < POPUP_TOGGLE_GUARD_SECS
+            ):
+                return True
+            return False
+
+    def clear_popup_closed_guard(self) -> None:
+        with self._lock:
+            self._last_closed_popup_kind = None
+            self._last_closed_popup_ts = 0.0
+
+    def record_popup_closed(self, kind: str | None = None, *, now_mono: float | None = None) -> None:
+        now = time.monotonic() if now_mono is None else float(now_mono)
+        with self._lock:
+            closed_k = (str(kind).strip().lower() if kind else self._active_popup_kind)
+            self._popup_open = False
+            self._active_popup_kind = None
+            if closed_k:
+                self._last_closed_popup_kind = closed_k
+                self._last_closed_popup_ts = now
+
+    def _build_native_popup_menu(
+        self,
+        items: list[dict[str, Any]],
+        *,
+        on_select: Callable[[Any], None] | None = None,
+    ) -> tuple[Any, int, int]:
+        """Constroi ContextMenuStrip 100% owner-drawn sem ShowCheckMargin/ShowImageMargin e sem item.Checked=True."""
+        import System.Drawing as Drawing  # type: ignore[import-not-found]
+        import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+        menu = WinForms.ContextMenuStrip()
+        menu.Renderer = self._get_purple_menu_renderer()
+        menu.BackColor = Drawing.Color.FromArgb(*POPUP_BG_RGB)  # #120D22
+        menu.ForeColor = Drawing.Color.FromArgb(245, 243, 255)  # #F5F3FF
+        menu.ShowImageMargin = False
+        menu.ShowCheckMargin = False
+        menu.AutoSize = False
+        menu.DropShadowEnabled = True
+        menu.Padding = WinForms.Padding(0, 6, 0, 6)
+        font_regular = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel)
+        font_selected = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel)
+        menu.Font = font_regular
+
+        max_label_w = 132
+        for entry in items:
+            lbl = str(entry.get("label", ""))
+            try:
+                measured = int(WinForms.TextRenderer.MeasureText(lbl, font_selected).Width)
+                if measured > max_label_w:
+                    max_label_w = measured
+            except Exception:
+                pass
+        item_width = max(204, min(320, max_label_w + 68))
+        display_none = getattr(WinForms.ToolStripItemDisplayStyle, "None")
+
+        for entry in items:
+            label = str(entry.get("label", ""))
+            val = entry.get("value")
+            selected = bool(entry.get("selected", False))
+
+            mi = WinForms.ToolStripMenuItem(label)
+            # NUNCA define Checked=True: estado selecionado fica exclusivamente em Tag para zero checkbox azul do Windows
+            mi.Checked = False
+            mi.DisplayStyle = display_none
+            mi.Tag = {"selected": selected, "label": label, "value": val}
+            mi.AutoSize = False
+            mi.Size = Drawing.Size(item_width, 36)
+            mi.BackColor = Drawing.Color.FromArgb(*POPUP_BG_RGB)
+            mi.ForeColor = Drawing.Color.FromArgb(255, 255, 255) if selected else Drawing.Color.FromArgb(228, 222, 247)
+            mi.Font = font_selected if selected else font_regular
+            mi.Padding = WinForms.Padding(14, 8, 14, 8)
+
+            if on_select is not None:
+                cb = on_select
+
+                def _make_click(chosen_val: Any) -> Callable[[Any, Any], None]:
+                    def _on_click(_s: Any, _e: Any) -> None:
+                        try:
+                            cb(chosen_val)
+                        except Exception as exc:
+                            logger.debug("Aviso ao aplicar selecao do popup nativo: %s", exc)
+
+                    return _on_click
+
+                mi.Click += _make_click(val)
+
+            menu.Items.Add(mi)
+
+        menu_w = item_width + 2
+        menu_h = max(36, len(items) * 36) + 14
+        menu.Size = Drawing.Size(menu_w, menu_h)
+        return menu, menu_w, menu_h
+
+    def show_native_popup_menu(
+        self,
+        items: list[dict[str, Any]],
+        *,
+        kind: str | None = None,
+        client_x: float | None = None,
+        client_y: float | None = None,
+        anchor_right_x: float | None = None,
+        screen_x: float | None = None,
+        screen_y: float | None = None,
+        on_select: Callable[[Any], None] | None = None,
+        on_closed: Callable[[], None] | None = None,
+    ) -> bool:
+        """Abre popup nativo Roxo & Obsidiana arredondado 8px acima e alinhado a direita do botao sem mexer no HWND."""
+        norm_kind = str(kind or "").strip().lower() or None
+        req = {
+            "kind": norm_kind,
+            "items": list(items),
+            "client_x": client_x,
+            "client_y": client_y,
+            "anchor_right_x": anchor_right_x,
+            "screen_x": screen_x,
+            "screen_y": screen_y,
+        }
+        self._last_popup_request = req
+
+        if sys.platform != "win32" or self._native_form is None:
+            return False
+
+        def _open_menu() -> None:
+            native_form = self._native_form
+            if native_form is None or getattr(native_form, "IsDisposed", False):
+                return
+            try:
+                import System.Drawing as Drawing  # type: ignore[import-not-found]
+                import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+                # Fecha popup anterior se aberto (troca suave entre seletores diferentes)
+                if self._active_popup_menu is not None:
+                    prev_menu = self._active_popup_menu
+                    self._active_popup_menu = None
+                    try:
+                        prev_menu.Close()
+                        prev_menu.Dispose()
+                    except Exception:
+                        pass
+
+                menu, menu_w, menu_h = self._build_native_popup_menu(items, on_select=on_select)
+
+                def _on_menu_opened(_s: Any, _e: Any) -> None:
+                    try:
+                        handle = getattr(menu, "Handle", None)
+                        if handle is not None:
+                            apply_popup_rounded_chrome(int(handle.ToInt64()), menu, radius=12)
+                    except Exception:
+                        pass
+
+                def _on_menu_closed(_s: Any, _e: Any) -> None:
+                    is_current = self._active_popup_menu is menu
+                    if is_current:
+                        self._active_popup_menu = None
+                        self.record_popup_closed(norm_kind)
+                    if on_closed is not None:
+                        try:
+                            on_closed()
+                        except Exception:
+                            pass
+
+                menu.Opened += _on_menu_opened
+                menu.Closed += _on_menu_closed
+
+                # Calcula posicao 8px acima do botao, alinhada a borda direita e protegida contra corte na tela
+                if client_x is not None and client_y is not None:
+                    ref_x = anchor_right_x if anchor_right_x is not None else (client_x + menu_w)
+                    pt_anchor = native_form.PointToScreen(
+                        Drawing.Point(int(round(ref_x)), int(round(client_y)))
+                    )
+                    popup_x = int(pt_anchor.X) - menu_w
+                    popup_y = int(pt_anchor.Y) - menu_h
+                else:
+                    popup_x = int(round(screen_x or 0.0))
+                    popup_y = int(round(screen_y or 0.0)) - menu_h
+
+                try:
+                    screen_bounds = WinForms.Screen.FromPoint(Drawing.Point(popup_x + menu_w // 2, max(0, popup_y + menu_h))).Bounds
+                    margin = 8
+                    max_x = int(screen_bounds.Right) - menu_w - margin
+                    min_x = int(screen_bounds.Left) + margin
+                    max_y = int(screen_bounds.Bottom) - menu_h - margin
+                    min_y = int(screen_bounds.Top) + margin
+                    popup_x = max(min_x, min(popup_x, max_x))
+                    popup_y = max(min_y, min(popup_y, max_y))
+                except Exception:
+                    pass
+
+                with self._lock:
+                    self._active_popup_menu = menu
+                    self._popup_open = True
+                    self._active_popup_kind = norm_kind
+                    self._last_closed_popup_kind = None
+                    self._last_closed_popup_ts = 0.0
+                menu.Show(Drawing.Point(int(popup_x), int(popup_y)))
+            except Exception as exc:
+                self.record_popup_closed(norm_kind)
+                logger.warning("Aviso ao exibir popup nativo do player: %s", exc)
+
+        return self._run_on_owner_thread(_open_menu)
+
+    def close_native_popup_menu(self) -> None:
+        with self._lock:
+            menu = self._active_popup_menu
+            cur_kind = self._active_popup_kind
+            self._active_popup_menu = None
+            self._popup_open = False
+            self._active_popup_kind = None
+            if cur_kind:
+                self._last_closed_popup_kind = cur_kind
+                self._last_closed_popup_ts = time.monotonic()
+        if menu is None:
+            return
+
+        def _close() -> None:
+            try:
+                menu.Close()
+                menu.Dispose()
+            except Exception:
+                pass
+
+        self._run_on_owner_thread(_close)
+
+    def hide(self) -> None:
+        self.close_native_popup_menu()
+        with self._lock:
+            self._hud_insets = (0, 0)
+        self.set_viewport(0, 0, 1, 1, visible=False)

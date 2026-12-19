@@ -1,0 +1,3978 @@
+/* SPA principal do Mirmidown IPTV 2.0 (HTML5 / CSS3 / JS + PyWebView + libmpv) */
+(function () {
+  const appState = {
+    currentSection: "home",
+    revision: 1,
+    sources: [],
+    activeSource: null,
+    preloadedBundle: null,
+    loadedRevision: {
+      home: 0,
+      live: 0,
+      movies: 0,
+      series: 0,
+      my_list: 0,
+      downloads: 0,
+      lists: 0,
+      settings: 0,
+    },
+    catalog: {
+      live: { category: "Todas", search: "", categories: [], items: [], offset: 0, hasMore: false, loadingMore: false, prefetchedUrls: new Set() },
+      movies: { category: "Todas", search: "", categories: [], items: [], offset: 0, hasMore: false, loadingMore: false, prefetchedUrls: new Set() },
+      series: { category: "Todas", search: "", categories: [], items: [], offset: 0, hasMore: false, loadingMore: false, prefetchedUrls: new Set() },
+    },
+    detailSynopsisSeq: 0,
+    myListTab: "favorites",
+    downloadsSearchQuery: "",
+    downloadsDataCache: null,
+    downloadsPollTimer: null,
+    downloadSyncTimer: null,
+    prevDownloadStatusById: {},
+    dlLocalRefreshInFlight: false,
+    downloadSettings: { max_concurrent: 0, speed_limit_mbs: 0 },
+    dlSliderDragging: false,
+    dlSaveDebounceTimer: null,
+    dlSettingsPendingSave: false,
+    downloadStatusMap: { active_count: 0, has_active: false, by_item_id: {}, by_url: {}, by_title: {} },
+    syncPollTimer: null,
+    syncingSourceId: null,
+    sourceSyncFeedback: {},
+    batchPollTimer: null,
+    batchState: null,
+    batchModalOpen: false,
+    batchLastApproved: 0,
+    batchFirstActivatedHandled: false,
+    analysisPollTimer: null,
+    analysisState: null,
+    analysisLastDone: 0,
+    sourcesExpanded: false,
+    sourcesFilter: "all",
+    sourcesQuery: "",
+    currentDetailContext: null,
+    playerReturnContext: null,
+  };
+
+  const SETTINGS_SOURCES_COLLAPSED_LIMIT = 15;
+  const SETTINGS_LARGE_SOURCE_MIN_ITEMS = 10000;
+
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtInt(n) {
+    return Number(n || 0).toLocaleString("pt-BR");
+  }
+
+  function fmtBytes(bytes) {
+    const b = Number(bytes || 0);
+    if (b <= 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const idx = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+    return `${(b / Math.pow(1024, idx)).toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+  }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const pad = (x) => String(x).padStart(2, "0");
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+  }
+
+  function initials(title) {
+    const parts = String(title || "IP").trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return String(title || "IP").slice(0, 2).toUpperCase();
+  }
+
+  function ico(name) {
+    return window.MirmidownIcons.get(name);
+  }
+
+  function showToast(message, type = "info") {
+    const root = document.getElementById("toast-root");
+    if (!root) return;
+    const el = document.createElement("div");
+    el.className = `toast ${type}`;
+    el.textContent = message;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s ease";
+      setTimeout(() => el.remove(), 260);
+    }, 3400);
+  }
+
+  function openModal(title, bodyHtml, footerHtml) {
+    const root = document.getElementById("modal-root");
+    if (!root) return null;
+    root.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 class="modal-title">${esc(title)}</h3>
+          <button type="button" class="btn btn-secondary btn-icon btn-sm" id="modal-close-x" title="Fechar">
+            <span class="btn-ico">${ico("cancel")}</span>
+          </button>
+        </div>
+        <div class="modal-body">${bodyHtml}</div>
+        <div class="modal-footer">${footerHtml || ""}</div>
+      </div>
+    `;
+    root.classList.remove("hidden");
+    const closeBtn = root.querySelector("#modal-close-x");
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    root.onclick = (e) => {
+      if (e.target === root) closeModal();
+    };
+    return root;
+  }
+
+  function closeModal() {
+    const root = document.getElementById("modal-root");
+    if (root) {
+      root.classList.add("hidden");
+      root.innerHTML = "";
+    }
+  }
+
+  function updateDownloadsBadge(count) {
+    const badge = document.getElementById("nav-downloads-badge");
+    if (!badge) return;
+    const n = Math.max(0, Number(count || 0));
+    badge.textContent = String(n);
+    badge.classList.toggle("hidden", n <= 0);
+  }
+
+  function fmtSpeed(bps, mbps) {
+    const b = Number(bps || 0);
+    if (b <= 0) return "--";
+    if (b >= 1024 * 1024) {
+      const m = typeof mbps === "number" && mbps > 0 ? mbps : b / (1024 * 1024);
+      return `${m.toFixed(2)} MB/s`;
+    }
+    return `${(b / 1024).toFixed(0)} KB/s`;
+  }
+
+  /* =========================================================
+     PRE-CARREGAMENTO PESADO NA TELA DE ABERTURA (#boot-splash)
+     ========================================================= */
+  async function runStartupWithSplash() {
+    const overlay = document.getElementById("boot-splash");
+    const statusEl = document.getElementById("splash-status-text");
+    const detailEl = document.getElementById("splash-detail-text");
+    const pctEl = document.getElementById("splash-pct-text");
+    const barEl = document.getElementById("splash-progress-bar");
+
+    const setSplash = (pct, label, detail) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      if (statusEl && label) statusEl.textContent = label;
+      if (detailEl && detail !== undefined) detailEl.textContent = detail;
+      if (pctEl) pctEl.textContent = `${clamped}%`;
+      if (barEl) barEl.style.width = `${clamped}%`;
+    };
+
+    try {
+      setSplash(5, "Inicializando Mirmidown IPTV 2.0...", "Verificando fontes IPTV cadastradas...");
+      const boot = await window.MirmidownApi.get_bootstrap();
+      appState.revision = boot.revision || 1;
+      appState.sources = boot.sources || [];
+      appState.activeSource = boot.active_source || null;
+      if (boot.sync_state && boot.sync_state.running && boot.sync_state.source_id != null) {
+        const runningSid = Number(boot.sync_state.source_id);
+        appState.syncingSourceId = runningSid;
+        appState.sourceSyncFeedback[runningSid] = {
+          state: "syncing",
+          message: boot.sync_state.message || "Sincronizando catálogo...",
+        };
+        attachSyncPolling(runningSid);
+      }
+      if (boot.batch_state && boot.batch_state.running) {
+        startBatchImportTracking(boot.batch_state, false);
+      }
+      renderSourceControls();
+      updateDownloadsBadge(Number(boot.downloads_active_count || 0));
+
+      // Sem nenhuma fonte IPTV cadastrada: pula etapas 2 e 3 imediatamente e abre Listas
+      if (!boot.sources || boot.sources.length === 0 || !boot.has_active_source) {
+        await window.MirmidownApi.start_boot_preload().catch(() => {});
+        await renderHomeView(true);
+        if (overlay) {
+          overlay.classList.add("fade-out");
+          setTimeout(() => overlay.remove(), 300);
+        }
+        if (!boot.sources || boot.sources.length === 0) {
+          await navigate("lists");
+        }
+        return;
+      }
+
+      // Dispara o pre-carregamento pesado em paralelo (Etapa 1 DB -> Etapa 2 4 abas RAM -> Etapa 3 miniaturas)
+      await window.MirmidownApi.start_boot_preload();
+
+      const maxWaitDeadline = performance.now() + 13000;
+      while (performance.now() < maxWaitDeadline) {
+        const st = await window.MirmidownApi.get_boot_preload_status();
+        if (st) {
+          setSplash(st.progress || 10, st.label || "Aquecendo catálogo...", st.detail || "");
+          if (st.done || st.skipped) {
+            break;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+
+      // Hidrata todas as 4 abas principais diretamente da RAM pre-carregada
+      const bundle = await window.MirmidownApi.get_preloaded_catalog_bundle();
+      if (bundle) {
+        appState.preloadedBundle = bundle;
+        await renderHomeView(true, bundle.home);
+        if (bundle.live) {
+          appState.catalog.live.categories = bundle.live.categories || [];
+          appState.catalog.live.items = bundle.live.items || [];
+        }
+        if (bundle.movies) {
+          appState.catalog.movies.categories = bundle.movies.categories || [];
+          appState.catalog.movies.items = bundle.movies.items || [];
+        }
+        if (bundle.series) {
+          appState.catalog.series.categories = bundle.series.categories || [];
+          appState.catalog.series.items = bundle.series.items || [];
+        }
+      } else {
+        await renderHomeView(true);
+      }
+
+      setSplash(100, "Pronto!", "Interface liberada com catálogo e miniaturas aquecidos.");
+    } catch (err) {
+      showToast(`Aviso na inicialização: ${err?.message || err}`, "error");
+    }
+
+    if (overlay) {
+      overlay.classList.add("fade-out");
+      setTimeout(() => overlay.remove(), 380);
+    }
+  }
+
+  /* =========================================================
+     CONTROLES DE FONTE (CARD LATERAL) E BUSCA CONTEXTUAL POR ABA
+     ========================================================= */
+  function resolveActiveSourceForSidebar() {
+    const cur = appState.activeSource;
+    if (cur && cur.id != null) {
+      const fresh = (appState.sources || []).find((s) => Number(s.id) === Number(cur.id));
+      if (fresh) return fresh;
+      return cur;
+    }
+    return (appState.sources || []).find((s) => Boolean(s.is_active)) || null;
+  }
+
+  function updateActiveSourceSidebarBadge() {
+    const active = resolveActiveSourceForSidebar();
+    const pill = document.getElementById("asc-status-pill");
+    const statusTxt = document.getElementById("asc-status-text");
+    if (!pill || !statusTxt) return;
+
+    if (!active) {
+      pill.className = "asc-pill offline";
+      pill.title = "Nenhuma fonte ativa";
+      statusTxt.textContent = "INATIVA";
+      return;
+    }
+
+    const activeSid = Number(active.id);
+    const fb = appState.sourceSyncFeedback[activeSid] || null;
+    const rawStatus = String(active.last_status || "").trim().toLowerCase();
+    const isSyncingActive =
+      (appState.syncingSourceId !== null && Number(appState.syncingSourceId) === activeSid) ||
+      fb?.state === "syncing" ||
+      rawStatus === "syncing";
+
+    if (isSyncingActive) {
+      pill.className = "asc-pill is-syncing";
+      pill.title = fb?.message || "Sincronizando catálogo em segundo plano...";
+      statusTxt.textContent = "SINCRONIZANDO";
+      return;
+    }
+
+    const isErrorActive =
+      fb?.state === "error" ||
+      ["error", "invalid", "offline", "failed"].includes(rawStatus);
+    if (isErrorActive) {
+      const label = rawStatus === "offline" ? "OFFLINE" : "ERRO";
+      pill.className = `asc-pill is-error ${rawStatus === "offline" ? "is-offline" : ""}`.trim();
+      pill.title = fb?.message || active.last_status_message || "Falha na sincronização da fonte ativa";
+      statusTxt.textContent = label;
+      return;
+    }
+
+    const isOnline =
+      fb?.state === "active" ||
+      rawStatus === "ok" ||
+      rawStatus === "valid" ||
+      Number(active.item_count || 0) > 0;
+    if (isOnline) {
+      pill.className = "asc-pill online";
+      pill.title = fb?.message || active.last_status_message || "Fonte ativa online";
+      statusTxt.textContent = "ONLINE";
+      return;
+    }
+
+    pill.className = "asc-pill offline";
+    pill.title = active.last_status_message || "Aguardando sincronização";
+    statusTxt.textContent = "PENDENTE";
+  }
+
+  function renderSourceControls() {
+    const active = resolveActiveSourceForSidebar();
+    if (active) {
+      appState.activeSource = active;
+    }
+
+    // Card FONTE ATIVA informativo no rodape da barra lateral
+    const nameEl = document.getElementById("asc-name");
+    const profEl = document.getElementById("asc-profile");
+    const metEl = document.getElementById("asc-metrics");
+
+    updateActiveSourceSidebarBadge();
+
+    if (active) {
+      if (nameEl) {
+        nameEl.textContent = active.preferred_name || active.name;
+        nameEl.title = active.preferred_name || active.name;
+      }
+      if (profEl) {
+        profEl.textContent = active.technical_profile || active.server;
+        profEl.title = active.technical_profile || active.server;
+      }
+      if (metEl) {
+        const parts = [`${fmtInt(active.item_count)} itens`];
+        if (active.max_connections != null) {
+          parts.push(`${active.active_connections ?? 0}/${active.max_connections} conexões`);
+        }
+        metEl.textContent = parts.join("  ·  ");
+      }
+    } else {
+      if (nameEl) {
+        nameEl.textContent = "Nenhuma fonte ativa";
+        nameEl.title = "Nenhuma fonte ativa";
+      }
+      if (profEl) profEl.textContent = "Importe em Listas";
+      if (metEl) metEl.textContent = "0 itens";
+    }
+  }
+
+  function updateTopbarSearchContext(section) {
+    const topbar = document.getElementById("topbar");
+    const form = document.getElementById("global-search-form");
+    const input = document.getElementById("global-search-input");
+    const isSettings = section === "settings";
+    const isDownloads = section === "downloads";
+    const isLists = section === "lists";
+
+    if (topbar) {
+      topbar.classList.toggle("topbar-hidden", isSettings);
+    }
+    if (form) {
+      form.classList.toggle("hidden", isSettings);
+    }
+    if (input) {
+      input.placeholder = isDownloads
+        ? "Buscar nos downloads por título ou arquivo..."
+        : isLists
+          ? "Buscar listas por nome, perfil ou servidor..."
+          : "Buscar canais, filmes ou séries...";
+      if (isDownloads) {
+        input.value = appState.downloadsSearchQuery || "";
+      } else if (isLists) {
+        input.value = appState.sourcesQuery || "";
+      } else if (section !== "search") {
+        if (appState.downloadsSearchQuery) {
+          appState.downloadsSearchQuery = "";
+          input.value = "";
+        } else if (input.value && prevSearchWasLocalList(input.value)) {
+          input.value = "";
+        }
+      }
+    }
+  }
+
+  function prevSearchWasLocalList(val) {
+    return Boolean(appState.sourcesQuery && val === appState.sourcesQuery);
+  }
+
+  async function refreshSourcesState() {
+    const boot = await window.MirmidownApi.get_bootstrap();
+    appState.revision = boot.revision || appState.revision;
+    appState.sources = boot.sources || [];
+    appState.activeSource = boot.active_source || null;
+    if (boot.sync_state && boot.sync_state.running && boot.sync_state.source_id != null) {
+      const sid = Number(boot.sync_state.source_id);
+      appState.syncingSourceId = sid;
+      appState.sourceSyncFeedback[sid] = {
+        state: "syncing",
+        message: boot.sync_state.message || "Sincronizando catálogo...",
+      };
+      if (!appState.syncPollTimer) {
+        attachSyncPolling(sid);
+      }
+    }
+    if (boot.batch_state) {
+      appState.batchState = boot.batch_state;
+    }
+    renderSourceControls();
+  }
+
+  /* =========================================================
+     TRIAGEM AUTOMATICA EM LOTE (MODAL + BARRA EM SEGUNDO PLANO)
+     ========================================================= */
+  function openBatchImportModal(initialStatus = null) {
+    if (initialStatus) {
+      appState.batchState = initialStatus;
+    }
+    appState.batchModalOpen = true;
+    const modal = document.getElementById("batch-import-modal");
+    if (modal) {
+      modal.classList.remove("hidden");
+    }
+    updateBatchProgressUI(appState.batchState);
+  }
+
+  function minimizeBatchImportModal() {
+    appState.batchModalOpen = false;
+    const modal = document.getElementById("batch-import-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+    updateBatchProgressUI(appState.batchState);
+  }
+
+  function closeBatchImportModal() {
+    appState.batchModalOpen = false;
+    const modal = document.getElementById("batch-import-modal");
+    if (modal) {
+      modal.classList.add("hidden");
+    }
+  }
+
+  function updateBatchProgressUI(st) {
+    const bgBanner = document.getElementById("batch-bg-banner");
+    if (!st) {
+      if (bgBanner) bgBanner.classList.add("hidden");
+      return;
+    }
+
+    const tested = Number(st.tested ?? st.done ?? 0);
+    const total = Number(st.total ?? 0);
+    const approved = Number(st.approved ?? 0);
+    const failed = Number(st.failed ?? 0);
+    const pct = total > 0 ? Math.min(100, Math.round((tested / total) * 100)) : 0;
+    const running = Boolean(st.running);
+    const cancelling = Boolean(st.cancel_requested);
+
+    const testedEl = document.getElementById("batch-modal-tested");
+    const pctEl = document.getElementById("batch-modal-pct");
+    const barEl = document.getElementById("batch-modal-bar");
+    const approvedEl = document.getElementById("batch-modal-approved");
+    const failedEl = document.getElementById("batch-modal-failed");
+    const hostEl = document.getElementById("batch-modal-host");
+    const firstBanner = document.getElementById("batch-first-active-banner");
+    const firstNameEl = document.getElementById("batch-first-active-name");
+    const stopBtn = document.getElementById("batch-stop-btn");
+
+    if (testedEl) testedEl.textContent = `Testadas: ${fmtInt(tested)} / ${fmtInt(total)}`;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (approvedEl) approvedEl.textContent = fmtInt(approved);
+    if (failedEl) failedEl.textContent = fmtInt(failed);
+    if (hostEl) {
+      hostEl.textContent = cancelling
+        ? "Interrompendo validação..."
+        : st.current_host || (running ? "Validando servidores..." : "Finalizado");
+    }
+
+    const hasFirstActive = Boolean(st.first_activated_id || st.first_activated_label);
+    if (firstBanner) {
+      firstBanner.classList.toggle("hidden", !hasFirstActive);
+    }
+    if (firstNameEl) {
+      firstNameEl.textContent = st.first_activated_label ? `Lista ativa: ${st.first_activated_label}` : "";
+    }
+    if (stopBtn) {
+      stopBtn.disabled = !running || cancelling;
+    }
+
+    if (bgBanner) {
+      bgBanner.classList.toggle("hidden", !running);
+      const bgText = document.getElementById("batch-bg-text");
+      const bgBar = document.getElementById("batch-bg-bar");
+      const bgStop = document.getElementById("batch-bg-stop-btn");
+      if (bgText) {
+        bgText.textContent = cancelling
+          ? `Interrompendo validação: ${fmtInt(tested)}/${fmtInt(total)} · ${fmtInt(approved)} aprovadas · ${fmtInt(failed)} reprovadas`
+          : `Validando listas em segundo plano: ${fmtInt(tested)}/${fmtInt(total)} · ${fmtInt(approved)} aprovadas · ${fmtInt(failed)} reprovadas`;
+      }
+      if (bgBar) bgBar.style.width = `${pct}%`;
+      if (bgStop) bgStop.disabled = !running || cancelling;
+    }
+  }
+
+  async function stopBatchImport() {
+    const stopBtn = document.getElementById("batch-stop-btn");
+    const bgStop = document.getElementById("batch-bg-stop-btn");
+    if (stopBtn) stopBtn.disabled = true;
+    if (bgStop) bgStop.disabled = true;
+    try {
+      const res = await window.MirmidownApi.cancel_batch_import();
+      if (res && res.status) {
+        appState.batchState = res.status;
+        updateBatchProgressUI(res.status);
+      }
+      showToast("Interrompendo validação em lote...", "info");
+    } catch (_err) {
+      // polling atualizara estado final
+    }
+  }
+
+  function startBatchImportTracking(initialStatus, openModalNow = true) {
+    appState.batchState = initialStatus || null;
+    appState.batchLastApproved = Number(initialStatus?.approved || 0);
+    appState.batchFirstActivatedHandled = Boolean(initialStatus?.first_activated_id);
+    if (openModalNow) {
+      openBatchImportModal(initialStatus);
+    } else {
+      updateBatchProgressUI(initialStatus);
+    }
+    attachBatchImportPolling();
+  }
+
+  function attachBatchImportPolling() {
+    if (appState.batchPollTimer) {
+      clearInterval(appState.batchPollTimer);
+      appState.batchPollTimer = null;
+    }
+
+    appState.batchPollTimer = setInterval(async () => {
+      try {
+        const st = await window.MirmidownApi.get_batch_import_status();
+        if (!st) return;
+        appState.batchState = st;
+        updateBatchProgressUI(st);
+
+        let shouldRefreshTable = false;
+
+        if (st.first_activated_id && !appState.batchFirstActivatedHandled) {
+          appState.batchFirstActivatedHandled = true;
+          shouldRefreshTable = true;
+          await refreshSourcesState();
+          const syncSt = await window.MirmidownApi.get_sync_status().catch(() => null);
+          if (syncSt && syncSt.running && syncSt.source_id != null && !appState.syncPollTimer) {
+            const runningSid = Number(syncSt.source_id);
+            appState.syncingSourceId = runningSid;
+            appState.sourceSyncFeedback[runningSid] = {
+              state: "syncing",
+              message: syncSt.message || "Sincronizando catálogo...",
+            };
+            attachSyncPolling(runningSid);
+          }
+        }
+
+        const currentApproved = Number(st.approved || 0);
+        if (currentApproved > appState.batchLastApproved) {
+          appState.batchLastApproved = currentApproved;
+          shouldRefreshTable = true;
+          await refreshSourcesState();
+        }
+
+        if (shouldRefreshTable && appState.currentSection === "lists") {
+          refreshSettingsTableLive();
+        }
+
+        if (!st.running) {
+          clearInterval(appState.batchPollTimer);
+          appState.batchPollTimer = null;
+          closeBatchImportModal();
+          updateBatchProgressUI(st);
+          // Apos triagem em lote, acompanha analise automatica em segundo plano se iniciada
+          window.MirmidownApi.get_playlist_analysis_status?.()
+            .then((anSt) => {
+              if (anSt && anSt.running) {
+                appState.analysisState = anSt;
+                updateAnalysisProgressUI(anSt);
+                attachAnalysisPolling();
+              }
+            })
+            .catch(() => {});
+
+          if (st.revision) {
+            appState.revision = st.revision;
+          }
+          await refreshSourcesState();
+
+          const syncSt = await window.MirmidownApi.get_sync_status().catch(() => null);
+          if (syncSt && syncSt.running && syncSt.source_id != null && !appState.syncPollTimer) {
+            const runningSid = Number(syncSt.source_id);
+            appState.syncingSourceId = runningSid;
+            appState.sourceSyncFeedback[runningSid] = {
+              state: "syncing",
+              message: syncSt.message || "Sincronizando catálogo...",
+            };
+            attachSyncPolling(runningSid);
+          }
+
+          if (appState.currentSection === "lists") {
+            refreshSettingsTableLive();
+          } else if (st.first_activated_id) {
+            await reloadActiveSection();
+          }
+
+          const hasErr = Boolean(st.result && st.result.error);
+          const approvedN = Number(st.approved || 0);
+          const failedN = Number(st.failed || 0);
+          const summaryMsg =
+            st.message ||
+            `Validação concluída: ${approvedN} listas aprovadas e ${failedN} reprovadas.`;
+          showToast(summaryMsg, hasErr ? "error" : approvedN > 0 ? "success" : "info");
+        }
+      } catch (_err) {
+        // aguarda proximo tick se houver erro transitorio
+      }
+    }, 350);
+  }
+
+  function getSourceRowVisualState(src) {
+    const sid = Number(src.id);
+    const fb = appState.sourceSyncFeedback[sid] || null;
+    const rawStatus = (src.last_status || "").toLowerCase();
+    const isSyncingThis = appState.syncingSourceId === sid || fb?.state === "syncing";
+    const anySyncing = appState.syncingSourceId !== null;
+
+    if (isSyncingThis) {
+      const msg = fb?.message || "Sincronizando catálogo em segundo plano...";
+      return {
+        state: "syncing",
+        badgeCls: "syncing",
+        badgeTxt: "Sincronizando",
+        btnCls: "syncing",
+        btnIcon: "sync",
+        btnLabel: "Sincronizando...",
+        spin: true,
+        disabled: true,
+        tooltip: msg,
+      };
+    }
+
+    const isError = fb?.state === "error" || (rawStatus === "error" && !src.is_active);
+    if (isError) {
+      const errMsg = fb?.message || src.last_status_message || "Falha ao ativar ou sincronizar esta fonte.";
+      return {
+        state: "error",
+        badgeCls: "error",
+        badgeTxt: "Erro",
+        btnCls: "error",
+        btnIcon: "alert",
+        btnLabel: "Erro",
+        spin: false,
+        disabled: anySyncing,
+        tooltip: errMsg,
+      };
+    }
+
+    if (src.is_active) {
+      return {
+        state: "active",
+        badgeCls: "active",
+        badgeTxt: "Ativa",
+        btnCls: "in-use",
+        btnIcon: "check",
+        btnLabel: "Em uso",
+        spin: false,
+        disabled: anySyncing,
+        tooltip: src.last_status_message || "Fonte ativa em uso",
+      };
+    }
+
+    if (rawStatus === "ok") {
+      return {
+        state: "valid",
+        badgeCls: "valid",
+        badgeTxt: "Válida",
+        btnCls: "play",
+        btnIcon: "play",
+        btnLabel: "Play",
+        spin: false,
+        disabled: anySyncing,
+        tooltip: src.last_status_message || "Fonte validada — clique em Play para ativar e sincronizar",
+      };
+    }
+
+    return {
+      state: "pending",
+      badgeCls: "pending",
+      badgeTxt: "Pendente",
+      btnCls: "play",
+      btnIcon: "play",
+      btnLabel: "Play",
+      spin: false,
+      disabled: anySyncing,
+      tooltip: src.last_status_message || "Clique em Play para validar, ativar e sincronizar",
+    };
+  }
+
+  function updateSettingsSyncUI() {
+    updateActiveSourceSidebarBadge();
+    const view = document.getElementById("view-lists");
+    if (!view) return;
+    appState.sources.forEach((src) => {
+      const row = view.querySelector(`tr[data-src-row="${src.id}"]`);
+      if (!row) return;
+      const vis = getSourceRowVisualState(src);
+      row.title = vis.tooltip;
+      const badge = row.querySelector(".status-badge");
+      if (badge) {
+        badge.className = `status-badge ${vis.badgeCls}`;
+        badge.title = vis.tooltip;
+        badge.innerHTML = vis.spin
+          ? `<span class="badge-ico animate-spin">${ico("sync")}</span><span>${esc(vis.badgeTxt)}</span>`
+          : esc(vis.badgeTxt);
+      }
+      const btn = row.querySelector(`[data-play-src="${src.id}"]`);
+      if (btn) {
+        btn.className = `action-cell-btn ${vis.btnCls}`;
+        btn.disabled = vis.disabled;
+        btn.title = vis.tooltip;
+        btn.setAttribute("data-sync-state", vis.state);
+        btn.innerHTML = `<span class="btn-ico${vis.spin ? " animate-spin" : ""}">${ico(vis.btnIcon)}</span><span>${esc(vis.btnLabel)}</span>`;
+      }
+    });
+  }
+
+  function attachSyncPolling(sourceId) {
+    const sid = Number(sourceId);
+    updateActiveSourceSidebarBadge();
+    if (appState.syncPollTimer) clearInterval(appState.syncPollTimer);
+    appState.syncPollTimer = setInterval(async () => {
+      try {
+        const st = await window.MirmidownApi.get_sync_status();
+        if (!st) return;
+        if (st.running) {
+          const activeSid = Number(st.source_id || sid);
+          appState.syncingSourceId = activeSid;
+          appState.sourceSyncFeedback[activeSid] = {
+            state: "syncing",
+            message: st.message || "Sincronizando catálogo...",
+          };
+          updateSettingsSyncUI();
+          return;
+        }
+
+        clearInterval(appState.syncPollTimer);
+        appState.syncPollTimer = null;
+        const doneSid = Number(st.source_id || sid);
+        appState.syncingSourceId = null;
+
+        if (st.ok) {
+          // Limpa erro anterior desta fonte e marca como ativa
+          Object.keys(appState.sourceSyncFeedback).forEach((k) => {
+            if (appState.sourceSyncFeedback[k]?.state === "active" || appState.sourceSyncFeedback[k]?.state === "syncing") {
+              delete appState.sourceSyncFeedback[k];
+            }
+          });
+          appState.sourceSyncFeedback[doneSid] = {
+            state: "active",
+            message: st.message || `Sincronizado (${fmtInt(st.item_count)} itens).`,
+          };
+        } else {
+          appState.sourceSyncFeedback[doneSid] = {
+            state: "error",
+            message: st.message || "Falha ao sincronizar fonte.",
+          };
+        }
+
+        if (st.revision) appState.revision = st.revision;
+        await refreshSourcesState();
+        if (st.ok && st.item_count != null) {
+          const syncedSrc = (appState.sources || []).find((s) => Number(s.id) === doneSid);
+          if (syncedSrc) {
+            syncedSrc.item_count = Math.max(Number(syncedSrc.item_count || 0), Number(st.item_count || 0));
+            syncedSrc.last_status = "ok";
+          }
+        }
+        renderSourceControls();
+        updateSettingsSyncUI();
+
+        if (st.ok) {
+          showToast(st.message || `Sincronizado (${fmtInt(st.item_count)} itens).`, "success");
+        } else {
+          showToast(st.message || "Falha ao sincronizar fonte.", "error");
+        }
+        await reloadActiveSection();
+      } catch (_err) {
+        // aguarda proximo tick se houver erro transitorio
+      }
+    }, 450);
+  }
+
+  async function activateSourceById(sourceId) {
+    const res = await window.MirmidownApi.set_active_source(sourceId);
+    if (!res || !res.ok) {
+      showToast(res?.message || "Erro ao trocar fonte.", "error");
+      return;
+    }
+    appState.revision = res.revision || (appState.revision + 1);
+    await refreshSourcesState();
+    showToast(`Fonte ativa: ${res.source.preferred_name || res.source.name}`, "success");
+    if (res.source.item_count === 0) {
+      await startSyncForSource(sourceId);
+    } else {
+      await reloadActiveSection();
+    }
+  }
+
+  async function startSyncForSource(sourceId) {
+    const sid = Number(sourceId);
+    if (appState.syncingSourceId !== null) {
+      showToast("Já existe uma sincronização em andamento.", "info");
+      return;
+    }
+
+    // Feedback visual IMEDIATO (amarelo girando) antes mesmo do roundtrip IPC
+    appState.syncingSourceId = sid;
+    appState.sourceSyncFeedback[sid] = {
+      state: "syncing",
+      message: "Ativando, validando e sincronizando catálogo...",
+    };
+    // Promove imediatamente a fonte escolhida para ativa e atualiza tabela + card lateral sem esperar polling
+    const prevActiveId = appState.activeSource?.id != null ? Number(appState.activeSource.id) : null;
+    appState.sources.forEach((s) => {
+      s.is_active = Number(s.id) === sid;
+    });
+    appState.activeSource = appState.sources.find((s) => Number(s.id) === sid) || appState.activeSource;
+    renderSourceControls();
+    updateSettingsSyncUI();
+
+    let res = null;
+    try {
+      res = await window.MirmidownApi.activate_and_sync_source(sid);
+    } catch (err) {
+      res = { ok: false, message: err?.message || "Falha ao iniciar sincronização." };
+    }
+
+    if (!res || !res.ok) {
+      appState.syncingSourceId = null;
+      const errMsg = res?.message || "Não foi possível iniciar a sincronização.";
+      appState.sourceSyncFeedback[sid] = { state: "error", message: errMsg };
+      if (prevActiveId !== null && prevActiveId !== sid) {
+        // Mantem estado visual fiel: se a nova fonte falhou ao iniciar, marca ERRO nela
+      }
+      renderSourceControls();
+      updateSettingsSyncUI();
+      showToast(errMsg, "error");
+      return;
+    }
+
+    renderSourceControls();
+    if (appState.currentSection === "lists") {
+      refreshSettingsTableLive();
+    }
+
+    showToast("Sincronizando catálogo em segundo plano...", "info");
+    attachSyncPolling(sid);
+  }
+
+  /* =========================================================
+     NAVEGACAO INSTANTANEA COM CACHE DE REVISAO
+     ========================================================= */
+  function stopViewTimers() {
+    if (appState.downloadsPollTimer) {
+      clearInterval(appState.downloadsPollTimer);
+      appState.downloadsPollTimer = null;
+    }
+    if (appState.downloadSyncTimer) {
+      clearInterval(appState.downloadSyncTimer);
+      appState.downloadSyncTimer = null;
+    }
+  }
+
+  function activatePlayerView() {
+    stopViewTimers();
+    updateTopbarSearchContext("player");
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    document.getElementById("view-player")?.classList.add("active");
+  }
+
+  async function navigate(section, opts = {}) {
+    if (window.MirmidownPlayer && window.MirmidownPlayer.isActive()) {
+      await window.MirmidownPlayer.closePlayer(false);
+    }
+    stopViewTimers();
+    const prevSection = appState.currentSection;
+
+    if (appState.currentSection === "downloads" && section !== "downloads") {
+      appState.downloadsSearchQuery = "";
+    }
+
+    if (section !== appState.currentSection) {
+      window.MirmidownApi.demote_thumbnails().catch(() => {});
+    }
+    appState.currentSection = section;
+    updateTopbarSearchContext(section);
+
+    // 1. Troca instantanea do DOM antes de qualquer chamada
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    document.getElementById(`view-${section}`)?.classList.add("active");
+    document.querySelectorAll(".nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-section") === section);
+    });
+
+    // 2. Carrega apenas se revisao mudou ou se e view dinamica
+    if (section === "home") {
+      if (opts.forceHistoryRefresh || appState.loadedRevision.home !== appState.revision) {
+        await renderHomeView(true);
+      }
+    } else if (section === "live" || section === "movies" || section === "series") {
+      if (appState.loadedRevision[section] !== appState.revision) {
+        await renderCatalogView(section);
+      }
+    } else if (section === "my_list") {
+      await renderMyListView();
+    } else if (section === "downloads") {
+      await renderDownloadsView();
+      appState.downloadsPollTimer = setInterval(renderDownloadsView, 1000);
+    } else if (section === "lists") {
+      if (prevSection !== "lists") {
+        appState.sourcesExpanded = false;
+      }
+      await renderListsView();
+    } else if (section === "settings") {
+      await renderSettingsView();
+    }
+  }
+
+  async function reloadActiveSection() {
+    const sec = appState.currentSection;
+    if (["home", "live", "movies", "series", "my_list", "downloads", "lists", "settings"].includes(sec)) {
+      appState.loadedRevision[sec] = 0;
+      await navigate(sec);
+    }
+  }
+
+  /* =========================================================
+     COMPONENTES DE CARD + FAVORITO IN-PLACE (ZERO PULO DE TELA)
+     ========================================================= */
+  function isSafeImgSrc(url) {
+    const raw = String(url || "").trim();
+    if (!raw) return false;
+    return /^(?:https?:\/\/|\/)/i.test(raw);
+  }
+
+  function thumbHtml(thumbUrl, title) {
+    if (isSafeImgSrc(thumbUrl)) {
+      return `
+        <img src="${esc(thumbUrl)}" alt="${esc(title)}" loading="lazy"
+          onerror="this.style.display='none';this.nextElementSibling.style.display='inline';" />
+        <span class="thumb-initials" style="display:none;">${esc(initials(title))}</span>
+      `;
+    }
+    return `<span class="thumb-initials">${esc(initials(title))}</span>`;
+  }
+
+  const SERIES_EP_STRIP_RE = /(?:\s*[-–—|:]\s*)?(?:\bS\d{1,2}\s*[-_.]?\s*E\d{1,3}\b|\bT\d{1,2}\s*[-_.]?\s*E(?:P)?\.?\s*\d{1,3}\b|\b\d{1,2}x\d{1,3}\b|\b(?:Temporada|Temp\.?|Season)\s*\d{1,2}\b|\b(?:Epis[oó]dio|Ep\.?)\s*\d{1,3}\b).*$/i;
+  const SERIES_SEASON_EXTRACT_RES = [
+    /\bS(\d{1,2})\s*[-_.]?\s*E(\d{1,3})\b/i,
+    /\bT(\d{1,2})\s*[-_.]?\s*E(?:P)?\.?\s*(\d{1,3})\b/i,
+    /\b(\d{1,2})x(\d{1,3})\b/i,
+    /\b(?:Temporada|Temp\.?|Season)\s*(\d{1,2})\b/i,
+  ];
+
+  function extractSeriesBaseTitleClient(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    const cleaned = text.replace(SERIES_EP_STRIP_RE, "").replace(/[\s\-–—|:]+$/g, "").trim();
+    return cleaned || text;
+  }
+
+  function parseSeasonFromTitleClient(raw) {
+    const text = String(raw || "").trim();
+    for (const re of SERIES_SEASON_EXTRACT_RES) {
+      const m = text.match(re);
+      if (m && m[1]) {
+        const n = Number(m[1]);
+        if (n > 0) return n;
+      }
+    }
+    return null;
+  }
+
+  function hasEpisodePatternClient(raw) {
+    return SERIES_EP_STRIP_RE.test(String(raw || ""));
+  }
+
+  function mediaCardHtml(item, kind = "live") {
+    const isLive = kind === "live";
+    const cls = isLive ? "live-card" : "poster-card";
+    const isFav = Boolean(item.is_favorite);
+    const liveBadge = isLive
+      ? `<span class="live-pill-badge"><span class="live-pulse-dot"></span><span>AO VIVO</span></span>`
+      : "";
+    const seriesBase = item.series_title || (item.media_type === "series" ? extractSeriesBaseTitleClient(item.title) : "");
+    const seasonAttr = item.season_number != null ? String(item.season_number) : "";
+    return `
+      <article class="media-card ${cls}" data-item-id="${item.id}" data-media-type="${esc(item.media_type)}" data-source-id="${item.source_id || ""}" data-series-base="${esc(seriesBase)}" data-season-num="${esc(seasonAttr)}">
+        <div class="card-thumb">
+          ${liveBadge}
+          ${thumbHtml(item.thumb_url, item.title)}
+        </div>
+        <div class="card-body">
+          <div class="card-title" title="${esc(item.title)}">${esc(item.title)}</div>
+          <div class="card-footer">
+            <span class="card-cat" title="${esc(item.category)}">${esc(item.category || "")}</span>
+            <button type="button" class="fav-btn ${isFav ? "favorited" : ""}" data-fav-id="${item.id}"
+              title="${isFav ? "Remover dos favoritos" : "Adicionar aos favoritos"}">
+              <span class="btn-ico">${ico(isFav ? "star_filled" : "star_outline")}</span>
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function seriesCardHtml(series) {
+    const sCnt = Number(series.season_count || 0);
+    const eCnt = Number(series.episode_count || 0);
+    const sLbl = sCnt === 1 ? "1 temporada" : `${sCnt} temporadas`;
+    const eLbl = eCnt === 1 ? "1 episódio" : `${eCnt} episódios`;
+    const meta = sCnt > 0 ? `${sLbl} · ${eLbl}` : eLbl;
+    const initSeason = series.matched_season != null && Number(series.matched_season) > 0
+      ? String(Number(series.matched_season))
+      : "";
+    return `
+      <article class="media-card poster-card" data-media-type="series" data-series-source="${series.source_id}" data-series-title="${esc(series.series_title)}" data-initial-season="${esc(initSeason)}">
+        <div class="card-thumb">${thumbHtml(series.thumb_url, series.series_title)}</div>
+        <div class="card-body">
+          <div class="card-title" title="${esc(series.series_title)}">${esc(series.series_title)}</div>
+          <div class="card-footer">
+            <span class="card-meta-lilac" title="${esc(meta)}">${esc(meta)}</span>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function applyDetailFavoriteButtonState(btn, isFavorite) {
+    if (!btn) return;
+    const isFav = Boolean(isFavorite);
+    btn.classList.toggle("is-active", isFav);
+    btn.classList.toggle("favorited", isFav);
+    btn.setAttribute("aria-pressed", isFav ? "true" : "false");
+    btn.title = isFav ? "Remover dos favoritos" : "Adicionar aos favoritos";
+    btn.innerHTML = `<span class="btn-ico">${ico(isFav ? "star_filled" : "star_outline")}</span><span>${isFav ? "Nos favoritos" : "Adicionar aos favoritos"}</span>`;
+  }
+
+  function syncFavoriteAcrossDOM(itemId, isFavorite) {
+    const isFav = Boolean(isFavorite);
+    document.querySelectorAll(`.fav-btn[data-fav-id="${itemId}"]`).forEach((btn) => {
+      btn.classList.toggle("favorited", isFav);
+      btn.title = isFav ? "Remover dos favoritos" : "Adicionar aos favoritos";
+      btn.innerHTML = `<span class="btn-ico">${ico(isFav ? "star_filled" : "star_outline")}</span>`;
+    });
+    document.querySelectorAll(`#det-fav-btn[data-detail-fav-id="${itemId}"]`).forEach((btn) => {
+      applyDetailFavoriteButtonState(btn, isFav);
+    });
+    // Marca apenas Minha lista e Home para atualizar na proxima visita (sem reconstruir a grade atual!)
+    appState.loadedRevision.my_list = 0;
+    appState.loadedRevision.home = 0;
+  }
+
+  function bindCardInteractions(container, returnSection) {
+    container.querySelectorAll(".fav-btn[data-fav-id]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const itemId = Number(btn.getAttribute("data-fav-id"));
+        const res = await window.MirmidownApi.toggle_favorite(itemId);
+        if (res && res.ok) {
+          syncFavoriteAcrossDOM(itemId, Boolean(res.is_favorite));
+        }
+      });
+    });
+
+    container.querySelectorAll(".media-card[data-item-id]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const itemId = Number(card.getAttribute("data-item-id"));
+        const mtype = card.getAttribute("data-media-type");
+        const titleEl = card.querySelector(".card-title");
+        const rawTitle = titleEl?.getAttribute("title") || titleEl?.textContent || "";
+        if (mtype === "live") {
+          window.MirmidownPlayer.openItem(itemId, returnSection);
+        } else if (mtype === "series" || hasEpisodePatternClient(rawTitle)) {
+          const sid = Number(card.getAttribute("data-source-id")) || Number(appState.activeSource?.id || 0);
+          const seriesBase =
+            card.getAttribute("data-series-base") || extractSeriesBaseTitleClient(rawTitle);
+          const rawSeason = card.getAttribute("data-season-num");
+          const targetSeason =
+            rawSeason && Number(rawSeason) > 0 ? Number(rawSeason) : parseSeasonFromTitleClient(rawTitle);
+          if (sid && seriesBase) {
+            openSeriesDetail(sid, seriesBase, returnSection, 0, targetSeason);
+          } else {
+            openMovieDetail(itemId, returnSection);
+          }
+        } else {
+          openMovieDetail(itemId, returnSection);
+        }
+      });
+    });
+
+    container.querySelectorAll(".media-card[data-series-title]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const sid = Number(card.getAttribute("data-series-source"));
+        const title = card.getAttribute("data-series-title");
+        const rawSeason = card.getAttribute("data-initial-season");
+        const targetSeason = rawSeason && Number(rawSeason) > 0 ? Number(rawSeason) : null;
+        openSeriesDetail(sid, title, returnSection, 0, targetSeason);
+      });
+    });
+  }
+
+  /* =========================================================
+     VIEW: INICIO
+     ========================================================= */
+  function buildShelfHtml(id, title, cardsHtml) {
+    if (!cardsHtml) return "";
+    return `
+      <section class="shelf">
+        <div class="shelf-header">
+          <h3 class="shelf-title">${esc(title)}</h3>
+          <div class="shelf-arrows">
+            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-scroll-left="${id}" title="Anterior">
+              <span class="btn-ico">${ico("chevron_left")}</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-scroll-right="${id}" title="Próximo">
+              <span class="btn-ico">${ico("chevron_right")}</span>
+            </button>
+          </div>
+        </div>
+        <div class="shelf-row" id="${id}">${cardsHtml}</div>
+      </section>
+    `;
+  }
+
+  async function renderHomeView(force = false, preloadedData = null) {
+    const view = document.getElementById("view-home");
+    if (!view) return;
+    if (!force && appState.loadedRevision.home === appState.revision) return;
+
+    const data = preloadedData || (await window.MirmidownApi.get_home_data());
+    appState.loadedRevision.home = appState.revision;
+
+    const counts = data.counts || { live: 0, movie: 0, series: 0 };
+    const contList = data.continue_watching || [];
+    let feat = data.featured;
+    const isFromHistory = Boolean(
+      feat && contList.some((h) => Number(h.media_item_id) === Number(feat.id))
+    );
+    // Sem historico recente, prioriza filme/serie do catalogo no Hero quando disponivel
+    if (!isFromHistory && contList.length === 0 && (!feat || feat.media_type === "live")) {
+      const vodCandidate = (data.movies_preview || [])[0] || null;
+      if (vodCandidate) {
+        feat = vodCandidate;
+      }
+    }
+
+    let heroHtml;
+    if (feat) {
+      const isLiveFeat = feat.media_type === "live";
+      const mlabel = isLiveFeat ? "TV ao vivo" : feat.media_type === "series" ? "Série" : "Filme";
+      const heroModeCls = isLiveFeat || !feat.thumb_url ? "hero-live" : "hero-cinema";
+      const primaryPlayLabel = isLiveFeat
+        ? (isFromHistory ? "Retomar canal" : "Assistir agora")
+        : "Reproduzir agora";
+      const historyTagHtml = isFromHistory
+        ? `<span class="stat-pill stat-pill-history">ÚLTIMO VISUALIZADO</span>`
+        : "";
+      const detailBtnHtml = !isLiveFeat
+        ? `
+              <button type="button" class="btn btn-secondary btn-hero-detail" id="hero-detail-btn">
+                <span class="btn-ico">${ico("info")}</span>
+                <span>Ver detalhes</span>
+              </button>`
+        : "";
+      const heroVisualHtml = isLiveFeat || !feat.thumb_url
+        ? `
+          <div class="hero-live-showcase">
+            <div class="hero-live-glow" aria-hidden="true"></div>
+            <div class="hero-live-glass">
+              ${isLiveFeat ? `<span class="live-pill-badge"><span class="live-pulse-dot"></span><span>AO VIVO</span></span>` : ""}
+              ${thumbHtml(feat.thumb_url, feat.title)}
+            </div>
+          </div>
+        `
+        : `
+          <div class="hero-cinema-backdrop" aria-hidden="true">
+            <img src="${esc(feat.thumb_url)}" alt="" onerror="this.style.display='none';" />
+          </div>
+          <div class="hero-cinema-poster">
+            ${thumbHtml(feat.thumb_url, feat.title)}
+          </div>
+        `;
+
+      heroHtml = `
+        <div class="hero-banner ${heroModeCls}">
+          <div class="hero-left">
+            <div class="stat-pills">
+              ${historyTagHtml}
+              <span class="stat-pill"><span class="btn-ico">${ico("live")}</span><span>${fmtInt(counts.live)} Canais</span></span>
+              <span class="stat-pill"><span class="btn-ico">${ico("movies")}</span><span>${fmtInt(counts.movie)} Filmes</span></span>
+              <span class="stat-pill"><span class="btn-ico">${ico("series")}</span><span>${fmtInt(counts.series)} Séries</span></span>
+            </div>
+            <h1 class="hero-title">${esc(feat.title)}</h1>
+            <p class="hero-sub">
+              <span class="hero-sub-type">${esc(mlabel)}</span>
+              ${feat.category ? `<span class="hero-sub-dot">·</span><span>${esc(feat.category)}</span>` : ""}
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary btn-hero-play" id="hero-play-btn">
+                <span class="btn-ico">${ico("play")}</span>
+                <span>${primaryPlayLabel}</span>
+              </button>
+              ${detailBtnHtml}
+            </div>
+          </div>
+          ${heroVisualHtml}
+        </div>
+      `;
+    } else {
+      heroHtml = `
+        <div class="hero-banner hero-live">
+          <div class="hero-left">
+            <div class="stat-pills">
+              <span class="stat-pill"><span class="btn-ico">${ico("bolt")}</span><span>Mirmidown IPTV 2.0</span></span>
+            </div>
+            <h1 class="hero-title">Bem-vindo ao Mirmidown IPTV 2.0</h1>
+            <p class="hero-sub">Importe suas fontes M3U, Xtream ou arquivo .txt em Listas para começar a assistir.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary btn-hero-play" id="hero-go-lists">
+                <span class="btn-ico">${ico("lists")}</span>
+                <span>Abrir Listas</span>
+              </button>
+            </div>
+          </div>
+          <div class="hero-live-showcase">
+            <div class="hero-live-glow" aria-hidden="true"></div>
+            <div class="hero-live-glass">
+              <img src="/assets/logo_mirmidown.png" alt="Mirmidown IPTV" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const contCards = contList
+      .map((h) => {
+        const isLiveHist = h.media_type === "live";
+        const pct = Math.max(0, Math.min(100, Math.round(Number(h.progress_pct) || 0)));
+        const progressHtml = !isLiveHist
+          ? `
+              <div class="history-progress-overlay">
+                <div class="progress-thin"><div class="progress-thin-fill" style="width:${pct}%;"></div></div>
+              </div>`
+          : "";
+        return `
+          <article class="media-card history-card ${isLiveHist ? "history-live" : "history-vod"}" data-resume-id="${h.media_item_id}" data-resume-pos="${isLiveHist ? 0 : h.position_seconds}">
+            <div class="card-thumb">
+              ${isLiveHist ? `<span class="live-pill-badge"><span class="live-pulse-dot"></span><span>AO VIVO</span></span>` : ""}
+              ${thumbHtml(h.thumb_url, h.title)}
+              <div class="history-thumb-vignette" aria-hidden="true"></div>
+              ${progressHtml}
+            </div>
+            <div class="card-body">
+              <div class="history-title-row">
+                <div class="card-title" title="${esc(h.title)}">${esc(h.title)}</div>
+                ${!isLiveHist ? `<span class="history-pct">${pct}%</span>` : ""}
+              </div>
+              <div class="card-footer">
+                <span class="card-cat" title="${esc(h.category || "")}">${esc(h.category || "")}</span>
+                <button type="button" class="btn-resume-pill">
+                  <span class="btn-ico">${ico("play")}</span>
+                  <span>${isLiveHist ? "Assistir" : "Retomar"}</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    const favCards = (data.favorites || [])
+      .map((i) => mediaCardHtml(i, i.media_type === "live" ? "live" : "poster"))
+      .join("");
+    const liveCards = (data.live_preview || []).map((i) => mediaCardHtml(i, "live")).join("");
+    const movieCards = (data.movies_preview || []).map((i) => mediaCardHtml(i, "poster")).join("");
+    const seriesCards = (data.series_preview || []).map((s) => seriesCardHtml(s)).join("");
+
+    view.innerHTML =
+      heroHtml +
+      buildShelfHtml("shelf-continue", "Continuar assistindo", contCards) +
+      buildShelfHtml("shelf-favorites", "Meus favoritos", favCards) +
+      buildShelfHtml("shelf-live", "TV ao vivo", liveCards) +
+      buildShelfHtml("shelf-movies", "Filmes em destaque", movieCards) +
+      buildShelfHtml("shelf-series", "Séries em destaque", seriesCards);
+
+    if (feat) {
+      view.querySelector("#hero-play-btn")?.addEventListener("click", () => {
+        window.MirmidownPlayer.openItem(feat.id, "home");
+      });
+      view.querySelector("#hero-detail-btn")?.addEventListener("click", () => {
+        if (feat.media_type === "live") {
+          window.MirmidownPlayer.openItem(feat.id, "home");
+        } else if (feat.media_type === "series" && feat.source_id && (feat.series_title || feat.title)) {
+          openSeriesDetail(feat.source_id, feat.series_title || feat.title, "home");
+        } else {
+          openMovieDetail(feat.id, "home");
+        }
+      });
+    } else {
+      view.querySelector("#hero-go-lists")?.addEventListener("click", () => navigate("lists"));
+    }
+
+    view.querySelectorAll(".history-card[data-resume-id]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const mid = Number(card.getAttribute("data-resume-id"));
+        const pos = Number(card.getAttribute("data-resume-pos") || 0);
+        window.MirmidownPlayer.openItem(mid, "home", pos > 0 ? pos : null);
+      });
+    });
+
+    view.querySelectorAll("[data-scroll-left]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const el = document.getElementById(b.getAttribute("data-scroll-left"));
+        if (el) el.scrollLeft -= 520;
+      });
+    });
+    view.querySelectorAll("[data-scroll-right]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const el = document.getElementById(b.getAttribute("data-scroll-right"));
+        if (el) el.scrollLeft += 520;
+      });
+    });
+
+    bindCardInteractions(view, "home");
+  }
+
+  /* =========================================================
+     VIEWS DE CATALOGO: TV AO VIVO, FILMES, SERIES (GRADE PAGINADA + PREFETCH NO SCROLL)
+     ========================================================= */
+  const CATALOG_META = {
+    live: { title: "TV ao vivo", apiType: "live", placeholder: "Filtrar canais...", pageSize: 120 },
+    movies: { title: "Filmes", apiType: "movie", placeholder: "Filtrar filmes...", pageSize: 120 },
+    series: { title: "Séries", apiType: "series", placeholder: "Filtrar séries...", pageSize: 100 },
+  };
+
+  function collectUpcomingThumbUrls(section, grid) {
+    const st = appState.catalog[section];
+    if (!st || !grid || !st.items.length) return [];
+    const cards = grid.querySelectorAll(".media-card");
+    if (!cards.length) return [];
+
+    const gridRect = grid.getBoundingClientRect();
+    let firstBelowIdx = -1;
+    for (let i = 0; i < cards.length; i += 1) {
+      const r = cards[i].getBoundingClientRect();
+      if (r.top >= gridRect.bottom - 40) {
+        firstBelowIdx = i;
+        break;
+      }
+    }
+    if (firstBelowIdx < 0) {
+      firstBelowIdx = Math.max(0, cards.length - 60);
+    }
+
+    const slice = st.items.slice(firstBelowIdx, firstBelowIdx + 60);
+    const toSend = [];
+    for (const item of slice) {
+      const u = item.thumb_url || item.logo_url || item.poster_url || "";
+      if (u && !st.prefetchedUrls.has(u)) {
+        st.prefetchedUrls.add(u);
+        toSend.push(u);
+      }
+    }
+    return toSend;
+  }
+
+  function triggerScrollThumbPrefetch(section, grid) {
+    const urls = collectUpcomingThumbUrls(section, grid);
+    if (urls.length > 0 && window.MirmidownApi && typeof window.MirmidownApi.prefetch_thumbs === "function") {
+      window.MirmidownApi.prefetch_thumbs(urls).catch(() => {});
+    }
+  }
+
+  async function renderCatalogView(section) {
+    const view = document.getElementById(`view-${section}`);
+    if (!view) return;
+    const meta = CATALOG_META[section];
+    const st = appState.catalog[section];
+    st.category = "Todas";
+    st.search = "";
+    st.offset = 0;
+    st.hasMore = false;
+    st.loadingMore = false;
+    st.prefetchedUrls = new Set();
+
+    const pre =
+      appState.preloadedBundle &&
+      appState.preloadedBundle.revision === appState.revision &&
+      appState.preloadedBundle[section]
+        ? appState.preloadedBundle[section]
+        : null;
+
+    const categories = pre ? pre.categories : await window.MirmidownApi.get_categories(meta.apiType);
+    st.categories = categories || [];
+    appState.loadedRevision[section] = appState.revision;
+
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>${esc(meta.title)}</h2>
+        <div style="width:280px;">
+          <input type="text" class="input" id="filter-${section}" placeholder="${esc(meta.placeholder)}" />
+        </div>
+      </div>
+      <div class="catalog-layout">
+        <aside class="cat-sidebar" id="cats-${section}"></aside>
+        <div class="catalog-content">
+          <div class="catalog-meta" id="meta-${section}">Carregando...</div>
+          <div class="card-grid" id="grid-${section}"></div>
+        </div>
+      </div>
+    `;
+
+    renderCatalogCategories(section);
+    await loadCatalogItems(section, pre ? pre.items : null);
+
+    const grid = view.querySelector(`#grid-${section}`);
+    if (grid) {
+      let scrollDebounce = null;
+      grid.addEventListener("scroll", () => {
+        clearTimeout(scrollDebounce);
+        scrollDebounce = setTimeout(() => {
+          triggerScrollThumbPrefetch(section, grid);
+          const nearBottom = grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 420;
+          if (nearBottom && st.hasMore && !st.loadingMore && st.items.length < 1800) {
+            loadMoreCatalogItems(section);
+          }
+        }, 120);
+      });
+    }
+
+    let debounce = null;
+    const input = view.querySelector(`#filter-${section}`);
+    if (input) {
+      input.addEventListener("input", () => {
+        st.search = input.value.trim();
+        clearTimeout(debounce);
+        debounce = setTimeout(() => loadCatalogItems(section), 200);
+      });
+    }
+  }
+
+  function renderCatalogCategories(section) {
+    const container = document.getElementById(`cats-${section}`);
+    if (!container) return;
+    const st = appState.catalog[section];
+    if (!st.categories.length) {
+      container.innerHTML = `<div class="catalog-meta" style="padding:10px;">Nenhuma categoria encontrada.</div>`;
+      return;
+    }
+    container.innerHTML = st.categories
+      .map((c) => `
+        <button type="button" class="cat-item ${st.category === c.name ? "active" : ""}"
+          data-cat="${esc(c.name)}" title="${esc(c.name)}">
+          <span class="cat-name">${esc(c.name)}</span>
+          <span class="cat-count">${fmtInt(c.count)}</span>
+        </button>
+      `)
+      .join("");
+
+    container.querySelectorAll(".cat-item[data-cat]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const chosen = btn.getAttribute("data-cat");
+        if (st.category === chosen) return;
+        st.category = chosen;
+        container.querySelectorAll(".cat-item").forEach((el) => el.classList.remove("active"));
+        btn.classList.add("active");
+        window.MirmidownApi.demote_thumbnails().catch(() => {});
+        await loadCatalogItems(section);
+      });
+    });
+  }
+
+  async function fetchCatalogPage(section, limit, offset) {
+    const st = appState.catalog[section];
+    if (section === "live") {
+      return (await window.MirmidownApi.get_live_channels(st.category, st.search, limit, offset)) || [];
+    }
+    if (section === "movies") {
+      return (await window.MirmidownApi.get_movies(st.category, st.search, limit, offset)) || [];
+    }
+    return (await window.MirmidownApi.get_series(st.category, st.search, limit, offset)) || [];
+  }
+
+  async function loadCatalogItems(section, preloadedItems = null) {
+    const st = appState.catalog[section];
+    const meta = CATALOG_META[section];
+    const grid = document.getElementById(`grid-${section}`);
+    const metaEl = document.getElementById(`meta-${section}`);
+    if (!grid || !metaEl) return;
+
+    st.offset = 0;
+    st.loadingMore = false;
+    st.prefetchedUrls = new Set();
+
+    let items = [];
+    if (preloadedItems !== null && st.category === "Todas" && !st.search) {
+      items = preloadedItems.slice(0, meta.pageSize);
+      st.hasMore = preloadedItems.length >= meta.pageSize;
+    } else {
+      items = await fetchCatalogPage(section, meta.pageSize, 0);
+      st.hasMore = items.length >= meta.pageSize;
+    }
+    st.items = items || [];
+    st.offset = st.items.length;
+
+    if (!st.items.length) {
+      metaEl.textContent = "0 resultados";
+      grid.innerHTML = `<div class="surface-card" style="width:100%;">Nenhum item encontrado para "${esc(st.category)}".</div>`;
+      return;
+    }
+
+    metaEl.textContent = `${fmtInt(st.items.length)}${st.hasMore ? "+" : ""} item(ns) em "${st.category}"`;
+    if (section === "series") {
+      grid.innerHTML = st.items.map((s) => seriesCardHtml(s)).join("");
+    } else {
+      const kind = section === "live" ? "live" : "poster";
+      grid.innerHTML = st.items.map((i) => mediaCardHtml(i, kind)).join("");
+    }
+    grid.scrollTop = 0;
+    bindCardInteractions(grid, section);
+    requestAnimationFrame(() => triggerScrollThumbPrefetch(section, grid));
+  }
+
+  async function loadMoreCatalogItems(section) {
+    const st = appState.catalog[section];
+    const meta = CATALOG_META[section];
+    const grid = document.getElementById(`grid-${section}`);
+    const metaEl = document.getElementById(`meta-${section}`);
+    if (!grid || !metaEl || st.loadingMore || !st.hasMore) return;
+
+    st.loadingMore = true;
+    try {
+      const nextBatch = await fetchCatalogPage(section, meta.pageSize, st.offset);
+      if (!nextBatch.length) {
+        st.hasMore = false;
+        metaEl.textContent = `${fmtInt(st.items.length)} item(ns) em "${st.category}"`;
+        return;
+      }
+      st.items = st.items.concat(nextBatch);
+      st.offset = st.items.length;
+      st.hasMore = nextBatch.length >= meta.pageSize && st.items.length < 1800;
+
+      const fragWrap = document.createElement("div");
+      if (section === "series") {
+        fragWrap.innerHTML = nextBatch.map((s) => seriesCardHtml(s)).join("");
+      } else {
+        const kind = section === "live" ? "live" : "poster";
+        fragWrap.innerHTML = nextBatch.map((i) => mediaCardHtml(i, kind)).join("");
+      }
+      bindCardInteractions(fragWrap, section);
+      while (fragWrap.firstChild) {
+        grid.appendChild(fragWrap.firstChild);
+      }
+      metaEl.textContent = `${fmtInt(st.items.length)}${st.hasMore ? "+" : ""} item(ns) em "${st.category}"`;
+      triggerScrollThumbPrefetch(section, grid);
+    } finally {
+      st.loadingMore = false;
+    }
+  }
+
+  /* =========================================================
+     VIEW: DETALHES (FILME / SERIE) + SINOPSE AUTOMATICA
+     ========================================================= */
+  function buildDetailSynopsisSkeletonHtml(boxId = "detail-synopsis-box") {
+    return `
+      <div id="${esc(boxId)}" class="detail-synopsis-box">
+        <div class="detail-synopsis-skeleton">
+          <div class="skel-pills">
+            <span class="skel-pill"></span>
+            <span class="skel-pill"></span>
+            <span class="skel-pill short"></span>
+          </div>
+          <div class="skel-line"></div>
+          <div class="skel-line"></div>
+          <div class="skel-line short"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDetailSynopsisIntoBox(box, meta) {
+    if (!box) return;
+    if (!meta || !meta.found) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const pills = [];
+    if (meta.release_year) {
+      pills.push(`<span class="detail-meta-pill">${esc(meta.release_year)}</span>`);
+    }
+    if (meta.duration_text) {
+      pills.push(`<span class="detail-meta-pill">${esc(meta.duration_text)}</span>`);
+    }
+    if (meta.rating_text) {
+      pills.push(
+        `<span class="detail-meta-pill rating"><span class="btn-ico">${ico("star_filled")}</span><span>${esc(meta.rating_text)}</span></span>`
+      );
+    }
+    if (meta.genre_text) {
+      pills.push(`<span class="detail-meta-pill">${esc(meta.genre_text)}</span>`);
+    }
+
+    const synopsisHtml = meta.synopsis
+      ? `<p class="detail-synopsis-text">${esc(meta.synopsis)}</p>`
+      : "";
+    const castHtml = meta.cast_text
+      ? `<div class="detail-cast-text"><strong>Elenco:</strong> ${esc(meta.cast_text)}</div>`
+      : "";
+
+    if (!pills.length && !synopsisHtml) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    box.classList.remove("hidden");
+    box.innerHTML = `
+      ${pills.length ? `<div class="detail-meta-pills">${pills.join("")}</div>` : ""}
+      ${synopsisHtml}
+      ${castHtml}
+    `;
+  }
+
+  async function hydrateDetailSynopsisAsync(seq, fetcher, boxId = "detail-synopsis-box") {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    try {
+      const meta = await fetcher();
+      if (seq !== appState.detailSynopsisSeq || appState.currentSection !== "detail") {
+        return;
+      }
+      renderDetailSynopsisIntoBox(document.getElementById(boxId), meta);
+    } catch (_err) {
+      if (seq === appState.detailSynopsisSeq) {
+        const curBox = document.getElementById(boxId);
+        if (curBox) {
+          curBox.classList.add("hidden");
+          curBox.innerHTML = "";
+        }
+      }
+    }
+  }
+
+  async function returnToDetailContext(ctx) {
+    const detail = ctx && ctx.detail ? ctx.detail : ctx;
+    if (!detail) {
+      await navigate("home", { forceHistoryRefresh: true });
+      return;
+    }
+    appState.loadedRevision.home = 0;
+    appState.loadedRevision.my_list = 0;
+    if (detail.kind === "series" && detail.sourceId != null && detail.seriesTitle) {
+      await openSeriesDetail(
+        detail.sourceId,
+        detail.seriesTitle,
+        detail.returnSection || "series",
+        detail.selectedSeasonIdx || 0
+      );
+      return;
+    }
+    if (detail.itemId != null) {
+      await openMovieDetail(detail.itemId, detail.returnSection || "movies");
+      return;
+    }
+    await navigate(detail.returnSection || "home", { forceHistoryRefresh: true });
+  }
+
+  /* =========================================================
+     PROGRESSO CIRCULAR SVG E VISTO VERDE NOS BOTOES DE DOWNLOAD
+     ========================================================= */
+  const DL_RING_RADIUS = 15;
+  const DL_RING_CIRCUMFERENCE = Number((2 * Math.PI * DL_RING_RADIUS).toFixed(2)); // 94.25
+
+  function normalizeDownloadTitleClient(raw) {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    s = s.replace(/\.part$/i, "").replace(/\.(mp4|mkv|avi|mov|webm|ts|m4v)$/i, "");
+    s = s.replace(/\s*\(\d+\)\s*$/, "");
+    s = s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    s = s.replace(/\b([st]\d{1,2})[\s._\-]+(e\d{1,3})\b/gi, "$1$2");
+    s = s.replace(/_/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ");
+    return s.replace(/\s+/g, " ").trim();
+  }
+
+  function lookupDownloadEntry(itemId, normTitle) {
+    const map = appState.downloadStatusMap || {};
+    const idKey = itemId != null ? String(Number(itemId)) : "";
+    if (idKey && map.by_item_id && map.by_item_id[idKey]) {
+      return map.by_item_id[idKey];
+    }
+    const tKey = String(normTitle || "").trim();
+    if (tKey && map.by_title && map.by_title[tKey]) {
+      return map.by_title[tKey];
+    }
+    return { status: "idle", progress: 0, task_id: null };
+  }
+
+  function buildDownloadRingSvgHtml(progressPct, status) {
+    const rawPct = Math.max(0, Math.min(100, Number(progressPct) || 0));
+    const visualPct = status === "queued" && rawPct < 6 ? 8 : Math.max(rawPct, status === "downloading" ? 4 : 0);
+    const offset = Number((DL_RING_CIRCUMFERENCE * (1 - visualPct / 100)).toFixed(2));
+    return `
+      <span class="dl-ring-wrap ${status === "queued" ? "is-queued" : ""}" aria-hidden="true">
+        <svg class="dl-ring-svg" viewBox="0 0 36 36">
+          <circle class="dl-ring-track" cx="18" cy="18" r="${DL_RING_RADIUS}"></circle>
+          <circle class="dl-ring-fill" cx="18" cy="18" r="${DL_RING_RADIUS}" stroke-dasharray="${DL_RING_CIRCUMFERENCE}" stroke-dashoffset="${offset}"></circle>
+        </svg>
+      </span>
+    `;
+  }
+
+  function buildDownloadCheckSvgHtml() {
+    return `
+      <span class="dl-check-wrap" aria-hidden="true">
+        <svg class="dl-check-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9.5" stroke-opacity="0.35"></circle>
+          <path d="M8 12.4l2.7 2.7L16.2 9.5"></path>
+        </svg>
+      </span>
+    `;
+  }
+
+  function buildDownloadButtonInnerHtml(entry, variant = "icon") {
+    const status = String(entry?.status || "idle").toLowerCase();
+    const pct = Math.max(0, Math.min(100, Math.round(Number(entry?.progress || 0))));
+    if (status === "completed") {
+      return variant === "full"
+        ? `${buildDownloadCheckSvgHtml()}<span>Baixado</span>`
+        : buildDownloadCheckSvgHtml();
+    }
+    if (status === "queued" || status === "downloading" || status === "paused") {
+      const ring = buildDownloadRingSvgHtml(entry?.progress || 0, status);
+      if (variant === "full") {
+        const lbl =
+          status === "queued"
+            ? "Na fila..."
+            : status === "paused"
+            ? `Pausado ${pct}%`
+            : `Baixando ${pct}%`;
+        return `${ring}<span>${lbl}</span>`;
+      }
+      return `${ring}<span class="dl-ring-pct-label">${status === "queued" ? "..." : `${pct}%`}</span>`;
+    }
+    return variant === "full"
+      ? `<span class="btn-ico">${ico("downloads")}</span><span>Baixar VOD</span>`
+      : `<span class="btn-ico">${ico("downloads")}</span>`;
+  }
+
+  function applyDownloadButtonState(btn, entry, variant = "icon") {
+    if (!btn) return;
+    const status = String(entry?.status || "idle").toLowerCase();
+    const pct = Math.max(0, Math.min(100, Number(entry?.progress || 0)));
+    const isBusy = status === "queued" || status === "downloading" || status === "paused";
+    const isDone = status === "completed";
+
+    btn.setAttribute("data-dl-status", status);
+    btn.setAttribute("data-dl-progress", String(Math.round(pct)));
+    btn.classList.toggle("is-downloading", isBusy);
+    btn.classList.toggle("is-queued", status === "queued");
+    btn.classList.toggle("is-paused", status === "paused");
+    btn.classList.toggle("is-completed", isDone);
+    if (isBusy || isDone) {
+      btn.setAttribute("aria-disabled", "true");
+    } else {
+      btn.removeAttribute("aria-disabled");
+    }
+
+    if (isDone) {
+      btn.title = "Este arquivo já foi baixado";
+    } else if (status === "queued") {
+      btn.title = "Download na fila de espera";
+    } else if (status === "paused") {
+      btn.title = `Download pausado (${Math.round(pct)}%)`;
+    } else if (status === "downloading") {
+      btn.title = `Baixando (${Math.round(pct)}%)`;
+    } else {
+      btn.title = variant === "full" ? "Baixar VOD" : "Baixar episódio";
+    }
+
+    // Atualiza suavemente o stroke-dashoffset quando ja esta no estado circular sem recriar o SVG
+    const existingFill = btn.querySelector(".dl-ring-fill");
+    if (isBusy && existingFill) {
+      const visualPct = status === "queued" && pct < 6 ? 8 : Math.max(pct, status === "downloading" ? 4 : 0);
+      const offset = Number((DL_RING_CIRCUMFERENCE * (1 - visualPct / 100)).toFixed(2));
+      existingFill.setAttribute("stroke-dashoffset", String(offset));
+      btn.querySelector(".dl-ring-wrap")?.classList.toggle("is-queued", status === "queued");
+      if (variant === "full") {
+        const lblEl = btn.querySelector("span:last-child");
+        if (lblEl) {
+          lblEl.textContent =
+            status === "queued"
+              ? "Na fila..."
+              : status === "paused"
+              ? `Pausado ${Math.round(pct)}%`
+              : `Baixando ${Math.round(pct)}%`;
+        }
+      } else {
+        const pctEl = btn.querySelector(".dl-ring-pct-label");
+        if (pctEl) pctEl.textContent = status === "queued" ? "..." : `${Math.round(pct)}%`;
+      }
+      return;
+    }
+
+    btn.innerHTML = buildDownloadButtonInnerHtml(entry, variant);
+  }
+
+  function syncVisibleDetailDownloadButtons() {
+    const view = document.getElementById("view-detail");
+    if (!view || appState.currentSection !== "detail") return;
+    view.querySelectorAll("[data-dl-btn-id]").forEach((btn) => {
+      const itemId = Number(btn.getAttribute("data-dl-btn-id"));
+      const normTitle = btn.getAttribute("data-dl-norm-title") || "";
+      const variant = btn.getAttribute("data-dl-variant") || "icon";
+      const entry = lookupDownloadEntry(itemId, normTitle);
+      applyDownloadButtonState(btn, entry, variant);
+    });
+  }
+
+  async function refreshDownloadStatusMap() {
+    if (!window.MirmidownApi || typeof window.MirmidownApi.get_download_status_map !== "function") {
+      return appState.downloadStatusMap;
+    }
+    try {
+      const map = await window.MirmidownApi.get_download_status_map();
+      if (map) {
+        appState.downloadStatusMap = map;
+        updateDownloadsBadge(Number(map.active_count || 0));
+        syncVisibleDetailDownloadButtons();
+      }
+      return map;
+    } catch (_err) {
+      return appState.downloadStatusMap;
+    }
+  }
+
+  function ensureDetailDownloadSync() {
+    if (appState.currentSection !== "detail") return;
+    if (!appState.downloadStatusMap?.has_active) {
+      if (appState.downloadSyncTimer) {
+        clearInterval(appState.downloadSyncTimer);
+        appState.downloadSyncTimer = null;
+      }
+      return;
+    }
+    if (appState.downloadSyncTimer) return;
+    appState.downloadSyncTimer = setInterval(async () => {
+      if (appState.currentSection !== "detail") {
+        clearInterval(appState.downloadSyncTimer);
+        appState.downloadSyncTimer = null;
+        return;
+      }
+      const map = await refreshDownloadStatusMap();
+      if (!map || !map.has_active) {
+        clearInterval(appState.downloadSyncTimer);
+        appState.downloadSyncTimer = null;
+      }
+    }, 800);
+  }
+
+  async function handleDownloadButtonClick(btn, itemId, normTitle, variant = "icon") {
+    if (!btn) return;
+    const curStatus = String(btn.getAttribute("data-dl-status") || "idle").toLowerCase();
+    if (curStatus === "completed") {
+      showToast("Este arquivo já foi baixado.", "info");
+      return;
+    }
+    if (curStatus === "queued" || curStatus === "downloading" || curStatus === "paused" || btn.dataset.dlBusy === "1") {
+      showToast("Este download já está em andamento.", "info");
+      return;
+    }
+
+    btn.dataset.dlBusy = "1";
+    applyDownloadButtonState(btn, { status: "queued", progress: 0 }, variant);
+    try {
+      const res = await window.MirmidownApi.start_download(Number(itemId));
+      if (res && res.already_exists) {
+        const dupEntry = {
+          status: res.status || "completed",
+          progress: Number(res.progress_pct ?? (res.status === "completed" ? 100 : 0)),
+          task_id: res.task_id ?? null,
+        };
+        applyDownloadButtonState(btn, dupEntry, variant);
+        showToast(res.message || "Este download já existe.", "info");
+        await refreshDownloadStatusMap();
+        ensureDetailDownloadSync();
+        return;
+      }
+      if (res && res.ok) {
+        const startedEntry = {
+          status: res.status || "queued",
+          progress: Number(res.progress_pct || 0),
+          task_id: res.task_id ?? null,
+        };
+        applyDownloadButtonState(btn, startedEntry, variant);
+        updateDownloadsBadge(Number(res.active_count || 1));
+        showToast(`Download iniciado: ${res.title}`, "success");
+        await refreshDownloadStatusMap();
+        ensureDetailDownloadSync();
+      } else {
+        applyDownloadButtonState(btn, { status: "idle", progress: 0 }, variant);
+        showToast(res?.message || "Erro ao iniciar download.", "error");
+      }
+    } catch (err) {
+      applyDownloadButtonState(btn, { status: "idle", progress: 0 }, variant);
+      showToast(`Erro ao iniciar download: ${err?.message || err}`, "error");
+    } finally {
+      delete btn.dataset.dlBusy;
+    }
+  }
+
+  async function openMovieDetail(itemId, returnSection) {
+    const [item] = await Promise.all([
+      window.MirmidownApi.get_item_detail(Number(itemId)),
+      refreshDownloadStatusMap(),
+    ]);
+    if (!item) {
+      showToast("Item não encontrado.", "error");
+      return;
+    }
+    // Blindagem de roteamento: episodios de serie nunca abrem em Detalhes do Filme
+    if (item.media_type === "series" || hasEpisodePatternClient(item.title)) {
+      const seriesBase = item.series_title || extractSeriesBaseTitleClient(item.title);
+      const targetSeason =
+        item.season_number && Number(item.season_number) > 0
+          ? Number(item.season_number)
+          : parseSeasonFromTitleClient(item.title);
+      if (item.source_id && seriesBase) {
+        await openSeriesDetail(item.source_id, seriesBase, returnSection || "series", 0, targetSeason);
+        return;
+      }
+    }
+    const originSection = returnSection || "movies";
+    const detailCtx = {
+      kind: "movie",
+      itemId: Number(item.id),
+      returnSection: originSection,
+    };
+    appState.currentDetailContext = detailCtx;
+    appState.playerReturnContext = null;
+
+    const view = document.getElementById("view-detail");
+    const resume = Number(item.resume_seconds || 0);
+    const isFav = Boolean(item.is_favorite);
+    const normTitle = item.normalized_title || normalizeDownloadTitleClient(item.title);
+    const dlEntry = lookupDownloadEntry(item.id, normTitle);
+
+    view.innerHTML = `
+      <div class="page-header">
+        <button type="button" class="btn btn-secondary" id="detail-back-btn">
+          <span class="btn-ico">${ico("back")}</span><span>Voltar</span>
+        </button>
+        <h2 class="page-title"><span class="page-title-accent"></span>Detalhes do Filme</h2>
+      </div>
+      <div class="detail-hero">
+        <div class="detail-poster">${thumbHtml(item.thumb_url, item.title)}</div>
+        <div class="hero-left">
+          <div class="stat-pills">
+            <span class="stat-pill">${esc(item.category || "Filmes")}</span>
+            ${item.year ? `<span class="stat-pill">${esc(item.year)}</span>` : ""}
+          </div>
+          <h1 class="hero-title">${esc(item.title)}</h1>
+          <div class="hero-actions">
+            ${resume > 10 ? `<button type="button" class="btn btn-primary" id="det-resume-btn"><span class="btn-ico">${ico("play")}</span><span>Retomar de ${fmtTime(resume)}</span></button>` : ""}
+            <button type="button" class="btn ${resume > 10 ? "btn-secondary" : "btn-primary"}" id="det-play-btn">
+              <span class="btn-ico">${ico("play")}</span><span>${resume > 10 ? "Assistir do início" : "Assistir agora"}</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-dl-progress" id="det-dl-btn" data-dl-btn-id="${item.id}" data-dl-norm-title="${esc(normTitle)}" data-dl-variant="full">
+              ${buildDownloadButtonInnerHtml(dlEntry, "full")}
+            </button>
+            <button type="button" class="btn btn-secondary btn-detail-fav ${isFav ? "is-active favorited" : ""}" id="det-fav-btn" data-detail-fav-id="${item.id}" aria-pressed="${isFav ? "true" : "false"}" title="${isFav ? "Remover dos favoritos" : "Adicionar aos favoritos"}">
+              <span class="btn-ico">${ico(isFav ? "star_filled" : "star_outline")}</span>
+              <span>${isFav ? "Nos favoritos" : "Adicionar aos favoritos"}</span>
+            </button>
+          </div>
+          ${buildDetailSynopsisSkeletonHtml()}
+        </div>
+      </div>
+    `;
+
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    view.classList.add("active");
+    appState.currentSection = "detail";
+    updateTopbarSearchContext("detail");
+
+    const dlBtn = view.querySelector("#det-dl-btn");
+    applyDownloadButtonState(dlBtn, dlEntry, "full");
+    ensureDetailDownloadSync();
+
+    const synSeq = ++appState.detailSynopsisSeq;
+    hydrateDetailSynopsisAsync(synSeq, () => window.MirmidownApi.get_or_fetch_media_synopsis(Number(item.id)));
+
+    const playerCtx = { view: "details", detail: { ...detailCtx } };
+
+    view.querySelector("#detail-back-btn")?.addEventListener("click", () => {
+      appState.currentDetailContext = null;
+      appState.playerReturnContext = null;
+      navigate(originSection, { forceHistoryRefresh: true });
+    });
+    view.querySelector("#det-resume-btn")?.addEventListener("click", () => {
+      appState.playerReturnContext = playerCtx;
+      window.MirmidownPlayer.openItem(item.id, originSection, resume, playerCtx);
+    });
+    view.querySelector("#det-play-btn")?.addEventListener("click", () => {
+      appState.playerReturnContext = playerCtx;
+      window.MirmidownPlayer.openItem(item.id, originSection, 0, playerCtx);
+    });
+    dlBtn?.addEventListener("click", () => {
+      handleDownloadButtonClick(dlBtn, item.id, normTitle, "full");
+    });
+    const favBtn = view.querySelector("#det-fav-btn");
+    favBtn?.addEventListener("click", async () => {
+      if (favBtn.disabled) return;
+      favBtn.disabled = true;
+      try {
+        const res = await window.MirmidownApi.toggle_favorite(Number(item.id));
+        if (res && res.ok) {
+          item.is_favorite = Boolean(res.is_favorite);
+          applyDetailFavoriteButtonState(favBtn, item.is_favorite);
+          syncFavoriteAcrossDOM(item.id, item.is_favorite);
+          showToast(
+            item.is_favorite ? "Adicionado aos favoritos." : "Removido dos favoritos.",
+            "success"
+          );
+        } else {
+          showToast(res?.message || "Não foi possível atualizar favoritos.", "error");
+        }
+      } catch (err) {
+        showToast(`Erro ao atualizar favoritos: ${err?.message || err}`, "error");
+      } finally {
+        favBtn.disabled = false;
+      }
+    });
+  }
+
+  async function openSeriesDetail(sourceId, seriesTitle, returnSection, initialSeasonIdx = 0, targetSeasonNumber = null) {
+    const [data] = await Promise.all([
+      window.MirmidownApi.get_series_detail(sourceId, seriesTitle),
+      refreshDownloadStatusMap(),
+    ]);
+    const seasons = data.seasons || [];
+    const originSection = returnSection || "series";
+    let resolvedSeasonIdx = Number(initialSeasonIdx) || 0;
+    if (targetSeasonNumber != null && Number(targetSeasonNumber) > 0 && seasons.length > 0) {
+      const matchIdx = seasons.findIndex((s) => Number(s.season) === Number(targetSeasonNumber));
+      if (matchIdx >= 0) {
+        resolvedSeasonIdx = matchIdx;
+      }
+    }
+    const safeSeasonIdx =
+      seasons.length > 0 ? Math.max(0, Math.min(seasons.length - 1, resolvedSeasonIdx)) : 0;
+
+    const allEpisodes = seasons.flatMap((s) => s.episodes || []);
+    const repEpisode = allEpisodes.find((ep) => ep.is_favorite) || allEpisodes[0] || null;
+    const isSeriesFav = Boolean(repEpisode && repEpisode.is_favorite);
+
+    const detailCtx = {
+      kind: "series",
+      sourceId: Number(sourceId),
+      seriesTitle: String(seriesTitle || data.series_title || ""),
+      selectedSeasonIdx: safeSeasonIdx,
+      returnSection: originSection,
+    };
+    appState.currentDetailContext = detailCtx;
+    appState.playerReturnContext = null;
+
+    const view = document.getElementById("view-detail");
+
+    view.innerHTML = `
+      <div class="page-header">
+        <button type="button" class="btn btn-secondary" id="detail-back-btn">
+          <span class="btn-ico">${ico("back")}</span><span>Voltar</span>
+        </button>
+        <h2 class="page-title"><span class="page-title-accent"></span>Detalhes da Série</h2>
+      </div>
+      <div class="detail-hero">
+        <div class="detail-poster">${thumbHtml(data.thumb_url, data.series_title)}</div>
+        <div class="hero-left">
+          <div class="stat-pills">
+            <span class="stat-pill">${esc(data.category || "Séries")}</span>
+            <span class="stat-pill">${seasons.length} temporada(s)</span>
+          </div>
+          <h1 class="hero-title">${esc(data.series_title)}</h1>
+          <div class="hero-actions" style="flex-wrap:wrap;">
+            <div class="inline-row" style="min-width:220px;">
+              <select id="season-select" class="select-native">
+                ${seasons.map((s, idx) => `<option value="${idx}" ${idx === safeSeasonIdx ? "selected" : ""}>Temporada ${s.season} (${s.episodes.length} ep.)</option>`).join("")}
+              </select>
+            </div>
+            ${
+              repEpisode
+                ? `
+              <button type="button" class="btn btn-secondary btn-detail-fav ${isSeriesFav ? "is-active favorited" : ""}" id="det-fav-btn" data-detail-fav-id="${repEpisode.id}" aria-pressed="${isSeriesFav ? "true" : "false"}" title="${isSeriesFav ? "Remover dos favoritos" : "Adicionar aos favoritos"}">
+                <span class="btn-ico">${ico(isSeriesFav ? "star_filled" : "star_outline")}</span>
+                <span>${isSeriesFav ? "Nos favoritos" : "Adicionar aos favoritos"}</span>
+              </button>`
+                : ""
+            }
+          </div>
+          ${buildDetailSynopsisSkeletonHtml("series-detail-synopsis-box")}
+        </div>
+      </div>
+      <div class="surface-card">
+        <h3 class="section-title">Episódios</h3>
+        <div class="episodes-list" id="series-episodes-list"></div>
+      </div>
+    `;
+
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    view.classList.add("active");
+    appState.currentSection = "detail";
+    updateTopbarSearchContext("detail");
+
+    const synSeq = ++appState.detailSynopsisSeq;
+    const cleanSeriesTitle = String(seriesTitle || data.series_title || "");
+    hydrateDetailSynopsisAsync(
+      synSeq,
+      () =>
+        repEpisode && repEpisode.id != null
+          ? window.MirmidownApi.get_or_fetch_media_synopsis(Number(repEpisode.id), cleanSeriesTitle)
+          : window.MirmidownApi.get_or_fetch_series_synopsis(Number(sourceId), cleanSeriesTitle),
+      "series-detail-synopsis-box"
+    );
+
+    view.querySelector("#detail-back-btn")?.addEventListener("click", () => {
+      appState.currentDetailContext = null;
+      appState.playerReturnContext = null;
+      navigate(originSection, { forceHistoryRefresh: true });
+    });
+
+    const seriesFavBtn = view.querySelector("#det-fav-btn");
+    if (seriesFavBtn && repEpisode) {
+      seriesFavBtn.addEventListener("click", async () => {
+        if (seriesFavBtn.disabled) return;
+        seriesFavBtn.disabled = true;
+        try {
+          const res = await window.MirmidownApi.toggle_favorite(Number(repEpisode.id));
+          if (res && res.ok) {
+            repEpisode.is_favorite = Boolean(res.is_favorite);
+            applyDetailFavoriteButtonState(seriesFavBtn, repEpisode.is_favorite);
+            syncFavoriteAcrossDOM(repEpisode.id, repEpisode.is_favorite);
+            showToast(
+              repEpisode.is_favorite ? "Adicionado aos favoritos." : "Removido dos favoritos.",
+              "success"
+            );
+          } else {
+            showToast(res?.message || "Não foi possível atualizar favoritos.", "error");
+          }
+        } catch (err) {
+          showToast(`Erro ao atualizar favoritos: ${err?.message || err}`, "error");
+        } finally {
+          seriesFavBtn.disabled = false;
+        }
+      });
+    }
+
+    function renderSeasonEpisodes(idx) {
+      detailCtx.selectedSeasonIdx = Number(idx) || 0;
+      const list = view.querySelector("#series-episodes-list");
+      const seasonObj = seasons[idx];
+      if (!list || !seasonObj) return;
+      list.innerHTML = seasonObj.episodes
+        .map((ep) => {
+          const epTag = ep.episode_number != null ? `E${String(ep.episode_number).padStart(2, "0")}` : "EP";
+          const resumeTxt = ep.resume_seconds > 10 ? ` · Retomar ${fmtTime(ep.resume_seconds)}` : "";
+          const epNormTitle = ep.normalized_title || normalizeDownloadTitleClient(ep.title);
+          const dlEntry = lookupDownloadEntry(ep.id, epNormTitle);
+          return `
+            <div class="episode-row">
+              <div>
+                <strong>${esc(epTag)} — ${esc(ep.title)}</strong>
+                <div class="catalog-meta">${esc(ep.category || "")}${esc(resumeTxt)}</div>
+              </div>
+              <div class="inline-row">
+                <button type="button" class="btn btn-primary btn-sm" data-play-ep="${ep.id}">
+                  <span class="btn-ico">${ico("play")}</span><span>Assistir</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm btn-dl-progress btn-dl-ep" data-dl-ep="${ep.id}" data-dl-btn-id="${ep.id}" data-dl-norm-title="${esc(epNormTitle)}" data-dl-variant="icon" title="Baixar episódio">
+                  ${buildDownloadButtonInnerHtml(dlEntry, "icon")}
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      list.querySelectorAll("[data-play-ep]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const epId = Number(btn.getAttribute("data-play-ep"));
+          const playerCtx = { view: "details", detail: { ...detailCtx } };
+          appState.playerReturnContext = playerCtx;
+          window.MirmidownPlayer.openItem(epId, originSection, null, playerCtx);
+        });
+      });
+      list.querySelectorAll("[data-dl-ep]").forEach((btn) => {
+        const epId = Number(btn.getAttribute("data-dl-ep"));
+        const epNorm = btn.getAttribute("data-dl-norm-title") || "";
+        applyDownloadButtonState(btn, lookupDownloadEntry(epId, epNorm), "icon");
+        btn.addEventListener("click", () => {
+          handleDownloadButtonClick(btn, epId, epNorm, "icon");
+        });
+      });
+      ensureDetailDownloadSync();
+    }
+
+    const sel = view.querySelector("#season-select");
+    if (sel) {
+      sel.addEventListener("change", () => renderSeasonEpisodes(Number(sel.value)));
+    }
+    if (seasons.length > 0) renderSeasonEpisodes(safeSeasonIdx);
+  }
+
+  /* =========================================================
+     VIEW: BUSCA GLOBAL
+     ========================================================= */
+  async function runGlobalSearch(query) {
+    const q = (query || "").trim();
+    if (!q) return;
+    if (window.MirmidownPlayer && window.MirmidownPlayer.isActive()) {
+      await window.MirmidownPlayer.closePlayer(false);
+    }
+    stopViewTimers();
+    const view = document.getElementById("view-search");
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    view.classList.add("active");
+    appState.currentSection = "search";
+    updateTopbarSearchContext("search");
+
+    const res = await window.MirmidownApi.search_global(q);
+    const total = (res.live?.length || 0) + (res.movie?.length || 0) + (res.series?.length || 0);
+
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Busca: "${esc(q)}"</h2>
+        <span class="catalog-meta">${fmtInt(total)} resultado(s)</span>
+      </div>
+      ${res.live?.length ? `<h3 class="section-title">TV ao vivo (${res.live.length})</h3><div class="card-grid" style="margin-bottom:20px;">${res.live.map((i) => mediaCardHtml(i, "live")).join("")}</div>` : ""}
+      ${res.movie?.length ? `<h3 class="section-title">Filmes (${res.movie.length})</h3><div class="card-grid" style="margin-bottom:20px;">${res.movie.map((i) => mediaCardHtml(i, "poster")).join("")}</div>` : ""}
+      ${res.series?.length ? `<h3 class="section-title">Séries (${res.series.length})</h3><div class="card-grid" style="margin-bottom:20px;">${res.series.map((s) => seriesCardHtml(s)).join("")}</div>` : ""}
+      ${total === 0 ? `<div class="surface-card">Nenhum canal, filme ou série encontrado para "${esc(q)}".</div>` : ""}
+    `;
+    bindCardInteractions(view, "search");
+  }
+
+  /* =========================================================
+     VIEW: MINHA LISTA (FAVORITOS + HISTORICO)
+     ========================================================= */
+  async function renderMyListView() {
+    const view = document.getElementById("view-my_list");
+    if (!view) return;
+    const [favs, hist] = await Promise.all([
+      window.MirmidownApi.get_favorites(),
+      window.MirmidownApi.get_history(),
+    ]);
+    appState.loadedRevision.my_list = appState.revision;
+
+    const isFavTab = appState.myListTab === "favorites";
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Favoritos</h2>
+        ${!isFavTab && hist.length ? `<button type="button" class="btn btn-danger btn-sm" id="clear-history-btn"><span class="btn-ico">${ico("delete")}</span><span>Limpar histórico</span></button>` : ""}
+      </div>
+      <div class="tab-bar">
+        <button type="button" class="tab-btn ${isFavTab ? "active" : ""}" data-ml-tab="favorites">Favoritos (${favs.length})</button>
+        <button type="button" class="tab-btn ${!isFavTab ? "active" : ""}" data-ml-tab="history">Histórico (${hist.length})</button>
+      </div>
+      <div id="my-list-content"></div>
+    `;
+
+    view.querySelectorAll("[data-ml-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.myListTab = btn.getAttribute("data-ml-tab");
+        renderMyListView();
+      });
+    });
+
+    view.querySelector("#clear-history-btn")?.addEventListener("click", async () => {
+      await window.MirmidownApi.clear_history();
+      showToast("Histórico limpo.", "success");
+      appState.loadedRevision.home = 0;
+      renderMyListView();
+    });
+
+    const content = view.querySelector("#my-list-content");
+    if (isFavTab) {
+      if (!favs.length) {
+        content.innerHTML = `<div class="surface-card">Você ainda não favoritou nenhum canal, filme ou série.</div>`;
+      } else {
+        content.innerHTML = `<div class="card-grid">${favs.map((i) => mediaCardHtml(i, i.media_type === "live" ? "live" : "poster")).join("")}</div>`;
+        bindCardInteractions(content, "my_list");
+      }
+    } else {
+      if (!hist.length) {
+        content.innerHTML = `<div class="surface-card">Nenhum item reproduzido recentemente.</div>`;
+      } else {
+        content.innerHTML = `
+          <div class="history-list">
+            ${hist
+              .map((h) => `
+                <div class="history-row">
+                  <div>
+                    <strong>${esc(h.title)}</strong>
+                    <div class="catalog-meta">${esc(h.category || "")} · ${h.progress_pct}% · ${fmtTime(h.position_seconds)}</div>
+                  </div>
+                  <div class="inline-row">
+                    <button type="button" class="btn btn-primary btn-sm" data-resume-item="${h.media_item_id}" data-resume-sec="${h.position_seconds}">
+                      <span class="btn-ico">${ico("play")}</span><span>Retomar</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-rm-hist="${h.id}" title="Remover do histórico">
+                      <span class="btn-ico">${ico("delete")}</span>
+                    </button>
+                  </div>
+                </div>
+              `)
+              .join("")}
+          </div>
+        `;
+        content.querySelectorAll("[data-resume-item]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mid = Number(btn.getAttribute("data-resume-item"));
+            const sec = Number(btn.getAttribute("data-resume-sec") || 0);
+            window.MirmidownPlayer.openItem(mid, "my_list", sec > 0 ? sec : null);
+          });
+        });
+        content.querySelectorAll("[data-rm-hist]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await window.MirmidownApi.remove_history_entry(Number(btn.getAttribute("data-rm-hist")));
+            appState.loadedRevision.home = 0;
+            renderMyListView();
+          });
+        });
+      }
+    }
+  }
+
+  /* =========================================================
+     VIEW: DOWNLOADS VOD (COM FILTRO LOCAL CONTEXTUAL NA TOPBAR)
+     ========================================================= */
+  function isCompletedDownloadStatus(status) {
+    const s = String(status || "").trim().toLowerCase();
+    return s === "completed" || s === "done" || s === "finished";
+  }
+
+  function filterDownloadsLocally(data, rawQuery) {
+    const allTasks = data?.tasks || [];
+    const queueTasks = allTasks.filter((t) => !isCompletedDownloadStatus(t.status));
+    const allFiles = data?.local_files || [];
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) {
+      return { tasks: queueTasks, totalQueueCount: queueTasks.length, local_files: allFiles, query: "" };
+    }
+    const tasks = queueTasks.filter((t) => {
+      const title = String(t.title || "").toLowerCase();
+      const dest = String(t.destination_path || "").toLowerCase();
+      return title.includes(q) || dest.includes(q);
+    });
+    const local_files = allFiles.filter((f) => {
+      const name = String(f.name || "").toLowerCase();
+      const path = String(f.path || "").toLowerCase();
+      return name.includes(q) || path.includes(q);
+    });
+    return { tasks, totalQueueCount: queueTasks.length, local_files, query: q };
+  }
+
+  function dlSpeedLimitToSliderVal(speedLimitMbs) {
+    const n = Number(speedLimitMbs || 0);
+    if (!Number.isFinite(n) || n <= 0) return 110;
+    const clamped = Math.max(10, Math.min(100, Math.round(n / 10) * 10));
+    return clamped;
+  }
+
+  function dlSliderValToSpeedLimit(sliderVal) {
+    const n = Number(sliderVal || 110);
+    if (!Number.isFinite(n) || n >= 110) return 0;
+    return Math.max(10, Math.min(100, Math.round(n / 10) * 10));
+  }
+
+  function formatDlSpeedLimitLabel(speedLimitMbs) {
+    const n = Number(speedLimitMbs || 0);
+    return n <= 0 ? "Ilimitado" : `${n} MB/s`;
+  }
+
+  function updateDlSliderVisual(sliderEl, labelEl, sliderVal) {
+    const val = Math.max(10, Math.min(110, Number(sliderVal || 110)));
+    const pct = ((val - 10) / 100) * 100;
+    if (sliderEl) {
+      sliderEl.value = String(val);
+      sliderEl.style.setProperty("--dl-slider-pct", `${pct.toFixed(1)}%`);
+    }
+    if (labelEl) {
+      const mbs = dlSliderValToSpeedLimit(val);
+      labelEl.textContent = formatDlSpeedLimitLabel(mbs);
+      labelEl.classList.toggle("is-unlimited", mbs <= 0);
+    }
+  }
+
+  async function persistDownloadSettingsNow(maxConcurrent, speedLimitMbs) {
+    appState.dlSettingsPendingSave = true;
+    appState.downloadSettings = {
+      max_concurrent: Number(maxConcurrent),
+      speed_limit_mbs: Number(speedLimitMbs),
+    };
+    try {
+      if (window.MirmidownApi && typeof window.MirmidownApi.save_download_settings === "function") {
+        const res = await window.MirmidownApi.save_download_settings(
+          Number(maxConcurrent),
+          Number(speedLimitMbs)
+        );
+        if (res && res.ok) {
+          appState.downloadSettings = {
+            max_concurrent: Number(res.max_concurrent),
+            speed_limit_mbs: Number(res.speed_limit_mbs),
+          };
+        } else if (res && res.message) {
+          showToast(res.message, "error");
+        }
+      }
+    } catch (_err) {
+      // resiliente
+    } finally {
+      appState.dlSettingsPendingSave = false;
+    }
+    if (appState.currentSection === "downloads") {
+      renderDownloadsView();
+    }
+  }
+
+  function ensureDownloadsShell(view, data) {
+    if (view.querySelector("#downloads-content-root")) return;
+
+    view.innerHTML = `
+      <div class="page-header" id="downloads-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Downloads VOD</h2>
+        <div class="inline-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="dl-choose-dir">
+            <span class="btn-ico">${ico("folder")}</span><span>Alterar pasta</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="dl-open-dir">
+            <span class="btn-ico">${ico("export")}</span><span>Abrir pasta</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="downloads-dest-bar" id="downloads-dest-bar">
+        Pasta de destino: <strong id="downloads-dest-path">${esc(data?.downloads_dir || "")}</strong>
+        <span id="downloads-dest-filter"></span>
+      </div>
+
+      <div id="downloads-content-root"></div>
+    `;
+
+    view.querySelector("#dl-choose-dir")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.choose_downloads_dir();
+      if (res && res.ok) {
+        showToast(`Pasta atualizada: ${res.path}`, "success");
+        renderDownloadsView();
+      }
+    });
+    view.querySelector("#dl-open-dir")?.addEventListener("click", () => {
+      window.MirmidownApi.open_downloads_dir();
+    });
+  }
+
+  function renderDownloadsFromData(data) {
+    const view = document.getElementById("view-downloads");
+    if (!view || appState.currentSection !== "downloads" || !data) return;
+    const allTasks = data.tasks || [];
+    const queueTasks = allTasks.filter((t) => !isCompletedDownloadStatus(t.status));
+    const allFiles = data.local_files || [];
+    const pendingBadgeCount = queueTasks.filter((t) =>
+      ["downloading", "queued", "paused"].includes(String(t.status || "").trim().toLowerCase())
+    ).length;
+    updateDownloadsBadge(allTasks.length > 0 ? pendingBadgeCount : Number(data.active_count || 0));
+
+    ensureDownloadsShell(view, data);
+
+    if (data.download_settings) {
+      const cfg = data.download_settings;
+      appState.downloadSettings = {
+        max_concurrent: Number(cfg.max_concurrent ?? 0),
+        speed_limit_mbs: Number(cfg.speed_limit_mbs ?? 0),
+      };
+    }
+
+    const filtered = filterDownloadsLocally(data, appState.downloadsSearchQuery);
+    const tasks = filtered.tasks;
+    const files = filtered.local_files;
+    const hasFilter = Boolean(filtered.query);
+
+    const destPathEl = view.querySelector("#downloads-dest-path");
+    if (destPathEl) destPathEl.textContent = String(data.downloads_dir || "");
+    const destFilterEl = view.querySelector("#downloads-dest-filter");
+    if (destFilterEl) {
+      destFilterEl.innerHTML = hasFilter
+        ? ` · Filtrando por <strong>"${esc(appState.downloadsSearchQuery)}"</strong>`
+        : "";
+    }
+
+    const statusLabelMap = {
+      downloading: "Baixando",
+      queued: "Na fila",
+      paused: "Pausado",
+      completed: "Concluído",
+      failed: "Erro",
+      error: "Erro",
+      cancelled: "Cancelado",
+    };
+
+    const contentRoot = view.querySelector("#downloads-content-root");
+    if (!contentRoot) return;
+    contentRoot.innerHTML = `
+      <div class="surface-card">
+        <h3 class="section-title">Fila de Downloads (${tasks.length}${hasFilter ? ` de ${filtered.totalQueueCount}` : ""})</h3>
+        ${
+          tasks.length === 0
+            ? `<p class="catalog-meta">${
+                hasFilter
+                  ? `Nenhum download encontrado na fila para "${esc(appState.downloadsSearchQuery)}".`
+                  : "Nenhum download na fila no momento."
+              }</p>`
+            : `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Título</th>
+                  <th>Status</th>
+                  <th>Progresso</th>
+                  <th>Velocidade</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tasks
+                  .map((t) => {
+                    const isErr = t.status === "failed" || t.status === "error";
+                    const stCls = t.status === "completed" ? "valid" : isErr ? "error" : t.status === "downloading" ? "active" : "pending";
+                    const stTxt = statusLabelMap[t.status] || t.status;
+                    return `
+                      <tr>
+                        <td><strong>${esc(t.title)}</strong>${t.error_message ? `<div class="catalog-meta" style="color:#FCA5A5;">${esc(t.error_message)}</div>` : ""}</td>
+                        <td><span class="status-badge ${stCls}">${esc(stTxt)}</span></td>
+                        <td style="min-width:165px;">
+                          <div class="progress-thin"><div class="progress-thin-fill" style="width:${t.progress_pct}%;"></div></div>
+                          <div class="catalog-meta">${t.progress_pct}% (${fmtBytes(t.bytes_downloaded)}${t.total_bytes ? " / " + fmtBytes(t.total_bytes) : ""})</div>
+                        </td>
+                        <td>${fmtSpeed(t.speed_bps, t.speed_mbps)}</td>
+                        <td>
+                          <div class="inline-row">
+                            ${t.status === "downloading" ? `<button type="button" class="btn btn-secondary btn-sm" data-dl-pause="${t.id}" title="Pausar"><span class="btn-ico">${ico("pause")}</span><span>Pausar</span></button>` : ""}
+                            ${["paused", "failed", "error", "cancelled"].includes(t.status) ? `<button type="button" class="btn btn-secondary btn-sm" data-dl-resume="${t.id}" title="Retomar"><span class="btn-ico">${ico("play")}</span><span>Retomar</span></button>` : ""}
+                            ${["downloading", "queued"].includes(t.status) ? `<button type="button" class="btn btn-secondary btn-sm" data-dl-cancel="${t.id}" title="Cancelar"><span class="btn-ico">${ico("cancel")}</span><span>Cancelar</span></button>` : ""}
+                            ${t.status === "completed" ? `<button type="button" class="btn btn-primary btn-sm" data-dl-play="${esc(t.destination_path)}" data-dl-title="${esc(t.title)}"><span class="btn-ico">${ico("play")}</span><span>Assistir baixado</span></button>` : ""}
+                            <button type="button" class="btn btn-danger btn-sm" data-dl-del="${t.id}" title="Excluir"><span class="btn-ico">${ico("delete")}</span></button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`
+        }
+      </div>
+
+      <div class="surface-card">
+        <h3 class="section-title">Arquivos locais na pasta de downloads (${files.length}${hasFilter ? ` de ${allFiles.length}` : ""})</h3>
+        ${
+          files.length === 0
+            ? `<p class="catalog-meta">${
+                hasFilter
+                  ? `Nenhum arquivo local encontrado para "${esc(appState.downloadsSearchQuery)}".`
+                  : "Nenhum arquivo de vídeo encontrado na pasta."
+              }</p>`
+            : `
+          <div class="history-list">
+            ${files
+              .map((f) => `
+                <div class="history-row">
+                  <div>
+                    <strong>${esc(f.name)}</strong>
+                    <div class="catalog-meta">${fmtBytes(f.size_bytes)}</div>
+                  </div>
+                  <div class="inline-row">
+                    <button type="button" class="btn btn-primary btn-sm" data-dl-play="${esc(f.path)}" data-dl-title="${esc(f.name)}">
+                      <span class="btn-ico">${ico("play")}</span><span>Reproduzir</span>
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" data-file-del="${esc(f.path)}">
+                      <span class="btn-ico">${ico("delete")}</span>
+                    </button>
+                  </div>
+                </div>
+              `)
+              .join("")}
+          </div>`
+        }
+      </div>
+    `;
+
+    contentRoot.querySelectorAll("[data-dl-pause]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await window.MirmidownApi.pause_download(Number(b.getAttribute("data-dl-pause")));
+        renderDownloadsView();
+      })
+    );
+    contentRoot.querySelectorAll("[data-dl-resume]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await window.MirmidownApi.resume_download(Number(b.getAttribute("data-dl-resume")));
+        renderDownloadsView();
+      })
+    );
+    contentRoot.querySelectorAll("[data-dl-cancel]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await window.MirmidownApi.cancel_download(Number(b.getAttribute("data-dl-cancel")));
+        await refreshDownloadStatusMap();
+        renderDownloadsView();
+      })
+    );
+    contentRoot.querySelectorAll("[data-dl-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await window.MirmidownApi.delete_download(Number(b.getAttribute("data-dl-del")));
+        await refreshDownloadStatusMap();
+        renderDownloadsView();
+      })
+    );
+    contentRoot.querySelectorAll("[data-dl-play]").forEach((b) =>
+      b.addEventListener("click", () => {
+        window.MirmidownPlayer.openLocalFile(b.getAttribute("data-dl-play"), b.getAttribute("data-dl-title"), "downloads");
+      })
+    );
+    contentRoot.querySelectorAll("[data-file-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await window.MirmidownApi.delete_local_file(b.getAttribute("data-file-del"));
+        await refreshDownloadStatusMap();
+        renderDownloadsView();
+      })
+    );
+  }
+
+  async function reloadLocalFilesAfterCompletion() {
+    if (appState.dlLocalRefreshInFlight) return;
+    appState.dlLocalRefreshInFlight = true;
+    try {
+      await refreshDownloadStatusMap().catch(() => {});
+      if (appState.currentSection !== "downloads") return;
+      const fresh = await window.MirmidownApi.get_downloads();
+      if (fresh) {
+        for (const t of fresh.tasks || []) {
+          if (t && t.id != null) {
+            appState.prevDownloadStatusById[String(t.id)] = String(t.status || "").trim().toLowerCase();
+          }
+        }
+        appState.downloadsDataCache = fresh;
+        renderDownloadsFromData(fresh);
+      }
+    } catch (_err) {
+      // resiliente
+    } finally {
+      appState.dlLocalRefreshInFlight = false;
+    }
+  }
+
+  async function renderDownloadsView() {
+    const view = document.getElementById("view-downloads");
+    if (!view || appState.currentSection !== "downloads") return;
+    const data = await window.MirmidownApi.get_downloads();
+    if (data && !data.download_settings && typeof window.MirmidownApi.get_download_settings === "function") {
+      try {
+        const cfg = await window.MirmidownApi.get_download_settings();
+        if (cfg && cfg.ok) {
+          data.download_settings = {
+            max_concurrent: Number(cfg.max_concurrent ?? 0),
+            speed_limit_mbs: Number(cfg.speed_limit_mbs ?? 0),
+          };
+        }
+      } catch (_err) {
+        // fallback padrao
+      }
+    }
+
+    // Detecta transicao de qualquer item nao-concluido -> concluido (dispara 1 unico refresh sem loop)
+    let transitionedToCompleted = false;
+    const nextIds = new Set();
+    for (const t of data?.tasks || []) {
+      if (!t || t.id == null) continue;
+      const tid = String(t.id);
+      nextIds.add(tid);
+      const curStatus = String(t.status || "").trim().toLowerCase();
+      const prevStatus = appState.prevDownloadStatusById[tid];
+      if (
+        prevStatus !== undefined &&
+        !isCompletedDownloadStatus(prevStatus) &&
+        isCompletedDownloadStatus(curStatus)
+      ) {
+        transitionedToCompleted = true;
+      }
+      appState.prevDownloadStatusById[tid] = curStatus;
+    }
+    Object.keys(appState.prevDownloadStatusById).forEach((k) => {
+      if (!nextIds.has(k)) delete appState.prevDownloadStatusById[k];
+    });
+
+    appState.downloadsDataCache = data;
+    renderDownloadsFromData(data);
+
+    if (transitionedToCompleted) {
+      await reloadLocalFilesAfterCompletion();
+    }
+  }
+
+  /* =========================================================
+     ANALISADOR AUTOMATICO DE PLAYLISTS (PROGRESSO EM SEGUNDO PLANO)
+     ========================================================= */
+  function updateAnalysisProgressUI(st) {
+    const banner = document.getElementById("analysis-bg-banner");
+    if (!banner) return;
+    if (!st || !st.running) {
+      banner.classList.add("hidden");
+      return;
+    }
+    banner.classList.remove("hidden");
+    const done = Number(st.done || 0);
+    const total = Number(st.total || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const paused = Boolean(st.paused);
+
+    const textEl = document.getElementById("analysis-bg-text");
+    const barEl = document.getElementById("analysis-bg-bar");
+    const spinEl = document.getElementById("analysis-bg-spinner");
+    const toggleBtn = document.getElementById("analysis-bg-toggle-btn");
+
+    if (textEl) {
+      if (paused && st.pause_reason) {
+        textEl.textContent = `${st.pause_reason} · ${done}/${total} (${pct}%)`;
+      } else {
+        textEl.textContent = `Analisando playlists: ${done}/${total} (${pct}%) · ${Number(st.succeeded || 0)} ok`;
+      }
+    }
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (spinEl) spinEl.classList.toggle("animate-spin", !paused);
+    if (toggleBtn) {
+      toggleBtn.innerHTML = `<span class="btn-ico">${ico(paused ? "play" : "pause")}</span><span>${paused ? "Retomar" : "Pausar"}</span>`;
+    }
+  }
+
+  function attachAnalysisPolling() {
+    if (appState.analysisPollTimer) {
+      clearInterval(appState.analysisPollTimer);
+      appState.analysisPollTimer = null;
+    }
+    appState.analysisLastDone = Number(appState.analysisState?.done || 0);
+
+    appState.analysisPollTimer = setInterval(async () => {
+      try {
+        if (!window.MirmidownApi || typeof window.MirmidownApi.get_playlist_analysis_status !== "function") {
+          return;
+        }
+        const st = await window.MirmidownApi.get_playlist_analysis_status();
+        if (!st) return;
+        appState.analysisState = st;
+        updateAnalysisProgressUI(st);
+
+        const curDone = Number(st.done || 0);
+        const advanced = curDone > appState.analysisLastDone;
+        if (advanced && (!st.running || curDone - appState.analysisLastDone >= 3 || curDone <= 5)) {
+          appState.analysisLastDone = curDone;
+          await refreshSourcesState();
+          if (appState.currentSection === "lists") {
+            refreshSettingsTableLive();
+          }
+        }
+
+        if (!st.running) {
+          clearInterval(appState.analysisPollTimer);
+          appState.analysisPollTimer = null;
+          updateAnalysisProgressUI(st);
+          await refreshSourcesState();
+          if (appState.currentSection === "lists") {
+            refreshSettingsTableLive();
+          }
+        }
+      } catch (_err) {
+        // mantem polling resiliente
+      }
+    }, 1500);
+  }
+
+  /* =========================================================
+     VIEW: CONFIGURACOES E FONTES
+     ========================================================= */
+  function buildCountryBadgeHtml(src) {
+    const cc = String(src.country_code || "UNKNOWN").toUpperCase();
+    if (src.is_brazilian || cc === "BR") {
+      return `<span class="country-badge br" title="Brasil (Prioridade 1)">BR</span>`;
+    }
+    if (cc && cc !== "UNKNOWN") {
+      return `<span class="country-badge intl" title="Internacional (${esc(cc)})">${esc(cc)}</span>`;
+    }
+    return `<span class="country-badge unknown" title="País não identificado">N/D</span>`;
+  }
+
+  function isBrazilianSource(src) {
+    const cc = String(src?.country_code || "UNKNOWN").toUpperCase();
+    return Boolean(src?.is_brazilian || cc === "BR");
+  }
+
+  function isLargeSource(src) {
+    return Number(src?.item_count || 0) >= SETTINGS_LARGE_SOURCE_MIN_ITEMS;
+  }
+
+  function isValidSource(src) {
+    const st = String(src?.status || "").toLowerCase();
+    const ast = String(src?.analysis_status || "").toLowerCase();
+    return Boolean(src?.is_active || st === "valid" || ast === "ok" || ast === "valid");
+  }
+
+  function computeSettingsSourcesViewData() {
+    const allSources = Array.isArray(appState.sources) ? appState.sources : [];
+    const counts = {
+      all: allSources.length,
+      br: 0,
+      large: 0,
+      valid: 0,
+    };
+    for (const src of allSources) {
+      if (isBrazilianSource(src)) counts.br += 1;
+      if (isLargeSource(src)) counts.large += 1;
+      if (isValidSource(src)) counts.valid += 1;
+    }
+
+    const filterKey = appState.sourcesFilter || "all";
+    const rawQuery = String(appState.sourcesQuery || "").trim().toLowerCase();
+
+    const filtered = allSources.filter((src) => {
+      if (filterKey === "br" && !isBrazilianSource(src)) return false;
+      if (filterKey === "large" && !isLargeSource(src)) return false;
+      if (filterKey === "valid" && !isValidSource(src)) return false;
+      if (rawQuery) {
+        const hay = [
+          src.custom_nickname,
+          src.name,
+          src.technical_profile,
+          src.server,
+          src.url_or_path,
+          src.country_code,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(rawQuery)) return false;
+      }
+      return true;
+    });
+
+    // Regra incondicional: fonte ativa ("Em uso") sempre fixada na 1a linha da tabela (indice 0), retraida ou expandida
+    const activeIdx = filtered.findIndex(
+      (s) => Boolean(s.is_active) || (appState.activeSource && Number(s.id) === Number(appState.activeSource.id))
+    );
+    const orderedFiltered =
+      activeIdx > 0
+        ? [filtered[activeIdx], ...filtered.slice(0, activeIdx), ...filtered.slice(activeIdx + 1)]
+        : filtered;
+
+    const limit = SETTINGS_SOURCES_COLLAPSED_LIMIT;
+    const canToggle = orderedFiltered.length > limit;
+    const visibleSources = !appState.sourcesExpanded && canToggle
+      ? orderedFiltered.slice(0, limit)
+      : orderedFiltered;
+
+    const hiddenCount = Math.max(0, orderedFiltered.length - visibleSources.length);
+    const hasActiveFilter = filterKey !== "all" || Boolean(rawQuery);
+    return {
+      totalAll: allSources.length,
+      filteredCount: orderedFiltered.length,
+      visibleSources,
+      hiddenCount,
+      canToggle,
+      hasActiveFilter,
+      counts,
+    };
+  }
+
+  function buildSettingsSourcesFooterHtml(viewData) {
+    if (!viewData.canToggle) {
+      return "";
+    }
+    if (appState.sourcesExpanded) {
+      return `
+        <button type="button" id="btn-toggle-sources-expand" class="sources-expand-btn is-expanded">
+          <span class="btn-ico">${ico("chevron_up")}</span>
+          <span>Recolher para as ${SETTINGS_SOURCES_COLLAPSED_LIMIT} maiores listas</span>
+        </button>
+      `;
+    }
+    const labelNoun = viewData.hasActiveFilter ? "listas filtradas" : "listas";
+    return `
+      <button type="button" id="btn-toggle-sources-expand" class="sources-expand-btn">
+        <span class="btn-ico">${ico("chevron_down")}</span>
+        <span>Mostrar todas as ${fmtInt(viewData.filteredCount)} ${labelNoun} (ocultas: ${fmtInt(viewData.hiddenCount)})</span>
+      </button>
+    `;
+  }
+
+  function buildSettingsSourcesRowsHtml(viewDataArg = null) {
+    const viewData = viewDataArg || computeSettingsSourcesViewData();
+    if (viewData.totalAll === 0) {
+      return `<tr><td colspan="8" class="catalog-meta" style="text-align:center;padding:18px;">Nenhuma fonte cadastrada.</td></tr>`;
+    }
+    if (viewData.visibleSources.length === 0) {
+      return `<tr><td colspan="8" class="catalog-meta" style="text-align:center;padding:18px;">Nenhuma fonte corresponde ao filtro atual.</td></tr>`;
+    }
+    return viewData.visibleSources
+      .map((src) => {
+        const vis = getSourceRowVisualState(src);
+        const connParts = [];
+        if (src.max_connections != null) connParts.push(`${src.active_connections ?? 0}/${src.max_connections} con.`);
+        if (src.expires_at) connParts.push(src.expires_at);
+        const connStr = connParts.join(" · ") || "--";
+        const nick = src.custom_nickname || "";
+
+        const liveC = Number(src.live_count || 0);
+        const movieC = Number(src.movie_count || 0);
+        const seriesC = Number(src.series_count || 0);
+        const hasBreakdown = liveC > 0 || movieC > 0 || seriesC > 0;
+        const analyzedInfo = src.analyzed_at ? ` · Analisada em ${src.analyzed_at}` : "";
+        const itemsTitle = hasBreakdown
+          ? `Ao vivo: ${fmtInt(liveC)} | Filmes: ${fmtInt(movieC)} | Séries: ${fmtInt(seriesC)}${analyzedInfo}`
+          : (src.analysis_message || (src.analyzed_at ? `Analisada em ${src.analyzed_at}` : "Aguardando análise automática"));
+        const breakdownHtml = hasBreakdown
+          ? `<div class="item-breakdown">${fmtInt(liveC)} TV · ${fmtInt(movieC)} F · ${fmtInt(seriesC)} S</div>`
+          : "";
+
+        const isRowActive =
+          Boolean(src.is_active) || (appState.activeSource && Number(src.id) === Number(appState.activeSource.id));
+
+        return `
+          <tr class="${isRowActive ? "source-row-active" : ""}" data-src-row="${src.id}" data-country="${esc(src.country_code || "UNKNOWN")}" title="${esc(vis.tooltip)}">
+            <td>
+              <span class="status-badge ${vis.badgeCls}" title="${esc(vis.tooltip)}">
+                ${vis.spin ? `<span class="badge-ico animate-spin">${ico("sync")}</span>` : ""}
+                <span>${esc(vis.badgeTxt)}</span>
+              </span>
+            </td>
+            <td>${buildCountryBadgeHtml(src)}</td>
+            <td>
+              <button type="button" class="rename-cell-btn" data-rename-src="${src.id}" title="Definir apelido personalizado">
+                <span class="btn-ico">${ico("edit")}</span>
+                <span>${esc(nick || "Nomear")}</span>
+              </button>
+            </td>
+            <td>${esc(src.technical_profile || src.name)}</td>
+            <td>${esc(src.server || src.url_or_path)}</td>
+            <td>${esc(connStr)}</td>
+            <td title="${esc(itemsTitle)}">
+              <strong>${fmtInt(src.item_count)}</strong>
+              ${breakdownHtml}
+            </td>
+            <td>
+              <div class="inline-row">
+                <button type="button" class="action-cell-btn ${vis.btnCls}" data-play-src="${src.id}" data-sync-state="${vis.state}" title="${esc(vis.tooltip)}" ${vis.disabled ? "disabled" : ""}>
+                  <span class="btn-ico${vis.spin ? " animate-spin" : ""}">${ico(vis.btnIcon)}</span>
+                  <span>${esc(vis.btnLabel)}</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-icon btn-sm" data-edit-src="${src.id}" title="Editar fonte">
+                  <span class="btn-ico">${ico("settings")}</span>
+                </button>
+                <button type="button" class="btn btn-danger btn-icon btn-sm" data-del-src="${src.id}" title="Excluir fonte">
+                  <span class="btn-ico">${ico("delete")}</span>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  function bindSettingsTableRowEvents(scope) {
+    if (!scope) return;
+    scope.querySelectorAll("[data-rename-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sid = Number(btn.getAttribute("data-rename-src"));
+        const src = appState.sources.find((s) => s.id === sid);
+        if (src) openRenameSourceModal(src);
+      });
+    });
+
+    scope.querySelectorAll("[data-play-src]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const sid = Number(btn.getAttribute("data-play-src"));
+        await startSyncForSource(sid);
+      });
+    });
+
+    scope.querySelectorAll("[data-edit-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sid = Number(btn.getAttribute("data-edit-src"));
+        const src = appState.sources.find((s) => s.id === sid);
+        if (src) openAddEditSourceModal(src);
+      });
+    });
+
+    scope.querySelectorAll("[data-del-src]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const sid = Number(btn.getAttribute("data-del-src"));
+        await window.MirmidownApi.delete_sources([sid]);
+        showToast("Fonte removida.", "success");
+        await refreshSourcesState();
+        renderListsView();
+      });
+    });
+  }
+
+  function bindSettingsExpandToggle(scope) {
+    const btn = scope?.querySelector("#btn-toggle-sources-expand");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      appState.sourcesExpanded = !appState.sourcesExpanded;
+      refreshSettingsTableLive();
+    });
+  }
+
+  function refreshSettingsTableLive() {
+    updateActiveSourceSidebarBadge();
+    const view = document.getElementById("view-lists");
+    if (!view) return;
+    const viewData = computeSettingsSourcesViewData();
+    const titleEl = view.querySelector("#settings-sources-title");
+    if (titleEl) {
+      titleEl.textContent = viewData.hasActiveFilter
+        ? `Gerenciamento de Fontes IPTV (${fmtInt(viewData.filteredCount)} de ${fmtInt(viewData.totalAll)})`
+        : `Gerenciamento de Fontes IPTV (${fmtInt(viewData.totalAll)})`;
+    }
+    view.querySelectorAll(".source-filter-pill[data-src-filter]").forEach((pill) => {
+      const fKey = pill.getAttribute("data-src-filter") || "all";
+      pill.classList.toggle("active", fKey === (appState.sourcesFilter || "all"));
+      const cntEl = pill.querySelector(".pill-count");
+      if (cntEl && fKey in viewData.counts) {
+        cntEl.textContent = fmtInt(viewData.counts[fKey]);
+      }
+    });
+    const tbody = view.querySelector("#settings-sources-tbody");
+    if (tbody) {
+      tbody.innerHTML = buildSettingsSourcesRowsHtml(viewData);
+      bindSettingsTableRowEvents(tbody);
+    }
+    const footer = view.querySelector("#settings-sources-footer");
+    if (footer) {
+      footer.innerHTML = buildSettingsSourcesFooterHtml(viewData);
+      bindSettingsExpandToggle(footer);
+    }
+  }
+
+  /* =========================================================
+     VIEW: LISTAS IPTV (GERENCIAMENTO DE FONTES)
+     ========================================================= */
+  async function renderListsView() {
+    const view = document.getElementById("view-lists");
+    if (!view) return;
+    const [sources, syncSt, batchSt, analysisSt] = await Promise.all([
+      window.MirmidownApi.list_sources(),
+      window.MirmidownApi.get_sync_status().catch(() => null),
+      window.MirmidownApi.get_batch_import_status().catch(() => null),
+      window.MirmidownApi.get_playlist_analysis_status?.().catch(() => null),
+    ]);
+    appState.sources = sources || [];
+    appState.activeSource = appState.sources.find((s) => s.is_active) || null;
+    if (batchSt) {
+      appState.batchState = batchSt;
+      if (batchSt.running && !appState.batchPollTimer) {
+        attachBatchImportPolling();
+      }
+    }
+    if (analysisSt) {
+      appState.analysisState = analysisSt;
+      if (analysisSt.running && !appState.analysisPollTimer) {
+        attachAnalysisPolling();
+      }
+    }
+
+    if (syncSt && syncSt.running && syncSt.source_id != null) {
+      const runningSid = Number(syncSt.source_id);
+      appState.syncingSourceId = runningSid;
+      appState.sourceSyncFeedback[runningSid] = {
+        state: "syncing",
+        message: syncSt.message || "Sincronizando catálogo...",
+      };
+      if (!appState.syncPollTimer) {
+        attachSyncPolling(runningSid);
+      }
+    } else if (syncSt && !syncSt.running && appState.syncingSourceId !== null && !appState.syncPollTimer) {
+      appState.syncingSourceId = null;
+    }
+
+    renderSourceControls();
+
+    const viewData = computeSettingsSourcesViewData();
+    const rowsHtml = buildSettingsSourcesRowsHtml(viewData);
+    const footerHtml = buildSettingsSourcesFooterHtml(viewData);
+    const isBatchRunning = Boolean(appState.batchState && appState.batchState.running);
+    const isAnalysisRunning = Boolean(appState.analysisState && appState.analysisState.running);
+    const activeFilter = appState.sourcesFilter || "all";
+    const sourcesTitleText = viewData.hasActiveFilter
+      ? `Gerenciamento de Fontes IPTV (${fmtInt(viewData.filteredCount)} de ${fmtInt(viewData.totalAll)})`
+      : `Gerenciamento de Fontes IPTV (${fmtInt(viewData.totalAll)})`;
+
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Listas IPTV</h2>
+      </div>
+
+      <div id="settings-sources-card" class="surface-card settings-sources-card">
+        <h3 id="settings-sources-title" class="section-title">${sourcesTitleText}</h3>
+
+        <div id="batch-bg-banner" class="batch-bg-banner ${isBatchRunning ? "" : "hidden"}">
+          <div class="batch-bg-top">
+            <div class="batch-bg-info">
+              <span class="batch-bg-spinner animate-spin">${ico("sync")}</span>
+              <span id="batch-bg-text" class="batch-bg-text">Validando listas em segundo plano...</span>
+            </div>
+            <div class="batch-bg-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="batch-bg-open-btn">
+                <span class="btn-ico">${ico("info")}</span><span>Abrir detalhes</span>
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" id="batch-bg-stop-btn">
+                <span class="btn-ico">${ico("stop")}</span><span>Parar</span>
+              </button>
+            </div>
+          </div>
+          <div class="batch-bg-track">
+            <div id="batch-bg-bar" class="batch-bg-fill" style="width:0%;"></div>
+          </div>
+        </div>
+
+        <div id="analysis-bg-banner" class="batch-bg-banner analysis-bg-banner ${isAnalysisRunning ? "" : "hidden"}">
+          <div class="batch-bg-top">
+            <div class="batch-bg-info">
+              <span id="analysis-bg-spinner" class="batch-bg-spinner animate-spin">${ico("sync")}</span>
+              <span id="analysis-bg-text" class="batch-bg-text">Analisando e classificando playlists em segundo plano...</span>
+            </div>
+            <div class="batch-bg-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="analysis-bg-toggle-btn">
+                <span class="btn-ico">${ico("pause")}</span><span>Pausar</span>
+              </button>
+            </div>
+          </div>
+          <div class="batch-bg-track">
+            <div id="analysis-bg-bar" class="batch-bg-fill" style="width:0%;"></div>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <button type="button" class="btn btn-primary" id="btn-import-file">
+            <span class="btn-ico">${ico("import_file")}</span><span>Importar .txt / .m3u</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-paste-text">
+            <span class="btn-ico">${ico("paste")}</span><span>Colar Texto</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-add-source">
+            <span class="btn-ico">${ico("add")}</span><span>Adicionar fonte</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-analyze-sources" title="Analisar playlists pendentes e ordenar Brasil no topo (Shift+Clique para reanalisar todas)">
+            <span class="btn-ico">${ico("sync")}</span><span>Analisar listas</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-export-valid">
+            <span class="btn-ico">${ico("export")}</span><span>Exportar Aprovadas (.txt)</span>
+          </button>
+          <button type="button" class="btn btn-danger" id="btn-clean-errors">
+            <span class="btn-ico">${ico("clean")}</span><span>Limpar com erro</span>
+          </button>
+        </div>
+
+        <div id="sources-filter-bar" class="sources-filter-bar">
+          <div class="sources-filter-pills" role="tablist" aria-label="Filtrar fontes IPTV">
+            <button type="button" class="source-filter-pill ${activeFilter === "all" ? "active" : ""}" data-src-filter="all">
+              <span>Todas</span>
+              <span class="pill-count">${fmtInt(viewData.counts.all)}</span>
+            </button>
+            <button type="button" class="source-filter-pill ${activeFilter === "br" ? "active" : ""}" data-src-filter="br">
+              <span>Brasileiras (BR)</span>
+              <span class="pill-count">${fmtInt(viewData.counts.br)}</span>
+            </button>
+            <button type="button" class="source-filter-pill ${activeFilter === "large" ? "active" : ""}" data-src-filter="large">
+              <span>Listas grandes</span>
+              <span class="pill-count">${fmtInt(viewData.counts.large)}</span>
+            </button>
+            <button type="button" class="source-filter-pill ${activeFilter === "valid" ? "active" : ""}" data-src-filter="valid">
+              <span>Válidas</span>
+              <span class="pill-count">${fmtInt(viewData.counts.valid)}</span>
+            </button>
+          </div>
+          <div class="sources-filter-search-wrap">
+            <span class="sources-filter-search-ico">${ico("search")}</span>
+            <input
+              id="sources-filter-search"
+              type="search"
+              class="input sources-filter-search-input"
+              placeholder="Filtrar por nome, perfil ou servidor..."
+              value="${esc(appState.sourcesQuery)}"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>País</th>
+                <th>Nomear</th>
+                <th>Perfil</th>
+                <th>Servidor</th>
+                <th>Conexões / Validade</th>
+                <th>Itens</th>
+                <th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="settings-sources-tbody">
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+
+        <div id="settings-sources-footer" class="settings-sources-footer">
+          ${footerHtml}
+        </div>
+      </div>
+    `;
+
+    // Eventos da barra em segundo plano e tabela de fontes
+    view.querySelector("#batch-bg-open-btn")?.addEventListener("click", () => {
+      openBatchImportModal(appState.batchState);
+    });
+    view.querySelector("#batch-bg-stop-btn")?.addEventListener("click", () => {
+      stopBatchImport();
+    });
+    if (isBatchRunning) {
+      updateBatchProgressUI(appState.batchState);
+    }
+    if (isAnalysisRunning) {
+      updateAnalysisProgressUI(appState.analysisState);
+    }
+    view.querySelector("#analysis-bg-toggle-btn")?.addEventListener("click", async () => {
+      const paused = Boolean(appState.analysisState && appState.analysisState.paused);
+      const st = paused
+        ? await window.MirmidownApi.resume_playlist_analysis()
+        : await window.MirmidownApi.pause_playlist_analysis();
+      appState.analysisState = st;
+      updateAnalysisProgressUI(st);
+    });
+
+    bindSettingsTableRowEvents(view);
+    bindSettingsExpandToggle(view);
+
+    // Barra de filtros rapidos e busca local das fontes
+    view.querySelectorAll(".source-filter-pill[data-src-filter]").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        appState.sourcesFilter = pill.getAttribute("data-src-filter") || "all";
+        refreshSettingsTableLive();
+      });
+    });
+    view.querySelector("#sources-filter-search")?.addEventListener("input", (ev) => {
+      appState.sourcesQuery = String(ev.target.value || "");
+      const topInput = document.getElementById("global-search-input");
+      if (topInput && appState.currentSection === "lists" && document.activeElement !== topInput) {
+        topInput.value = appState.sourcesQuery;
+      }
+      refreshSettingsTableLive();
+    });
+
+    // Toolbar de fontes
+    view.querySelector("#btn-add-source")?.addEventListener("click", () => openAddEditSourceModal(null));
+    view.querySelector("#btn-paste-text")?.addEventListener("click", () => openPasteImportModal());
+    view.querySelector("#btn-analyze-sources")?.addEventListener("click", async (ev) => {
+      const forceAll = Boolean(ev.shiftKey);
+      let st = await window.MirmidownApi.start_playlist_analysis(forceAll, true);
+      if (st && !st.running && !forceAll) {
+        st = await window.MirmidownApi.start_playlist_analysis(true, true);
+      }
+      appState.analysisState = st;
+      updateAnalysisProgressUI(st);
+      if (st && st.running) {
+        attachAnalysisPolling();
+        showToast(`Análise iniciada para ${fmtInt(st.total)} playlist(s) em segundo plano.`, "info");
+      } else {
+        showToast(st?.message || "Nenhuma playlist aprovada para analisar.", "info");
+      }
+    });
+    view.querySelector("#btn-import-file")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.import_sources_file();
+      if (res && res.ok && res.started) {
+        startBatchImportTracking(res.status, true);
+      } else if (res && !res.cancelled) {
+        showToast(res.message || "Nenhuma fonte válida encontrada no arquivo.", "error");
+      }
+    });
+    view.querySelector("#btn-export-valid")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.export_valid_sources(null);
+      if (res && res.ok) {
+        showToast(`Exportadas ${res.count} fonte(s) para ${res.path}`, "success");
+      } else if (res && !res.cancelled) {
+        showToast(res.message || "Nenhuma fonte aprovada para exportar.", "error");
+      }
+    });
+    view.querySelector("#btn-clean-errors")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.clean_error_sources();
+      showToast(`${res?.removed || 0} fonte(s) com erro removida(s).`, "success");
+      await refreshSourcesState();
+      renderListsView();
+    });
+  }
+
+  const TIMESHIFT_DURATION_STEPS = [30, 60, 90, 120];
+  const TIMESHIFT_MINUTES_TO_MB = { 30: 2048, 60: 4096, 90: 6144, 120: 8192 };
+
+  function normalizeTimeshiftMinutesClient(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 120;
+    const clamped = Math.max(30, Math.min(120, n));
+    return TIMESHIFT_DURATION_STEPS.reduce((best, step) => {
+      const db = Math.abs(best - clamped);
+      const ds = Math.abs(step - clamped);
+      return ds < db || (ds === db && step > best) ? step : best;
+    }, 120);
+  }
+
+  function timeshiftDiskMbToMinutesClient(diskMb) {
+    const raw = Number(diskMb);
+    if (!Number.isFinite(raw) || raw <= 0) return 120;
+    return TIMESHIFT_DURATION_STEPS.reduce((best, step) => {
+      const db = Math.abs(TIMESHIFT_MINUTES_TO_MB[best] - raw);
+      const ds = Math.abs(TIMESHIFT_MINUTES_TO_MB[step] - raw);
+      return ds < db || (ds === db && step > best) ? step : best;
+    }, 120);
+  }
+
+  function timeshiftMinutesToDiskMbClient(minutes) {
+    const norm = normalizeTimeshiftMinutesClient(minutes);
+    return TIMESHIFT_MINUTES_TO_MB[norm] || 8192;
+  }
+
+  function formatTimeshiftDurationLabel(minutes) {
+    const norm = normalizeTimeshiftMinutesClient(minutes);
+    if (norm === 30) return "30 min";
+    if (norm === 60) return "1h";
+    if (norm === 90) return "1h30";
+    return "2h";
+  }
+
+  function updateTimeshiftSliderVisual(sliderEl, labelEl, hintEl, minutes) {
+    const norm = normalizeTimeshiftMinutesClient(minutes);
+    const pct = ((norm - 30) / 90) * 100;
+    if (sliderEl) {
+      sliderEl.value = String(norm);
+      sliderEl.style.setProperty("--dl-slider-pct", `${pct.toFixed(1)}%`);
+    }
+    if (labelEl) {
+      labelEl.textContent = formatTimeshiftDurationLabel(norm);
+    }
+    if (hintEl) {
+      const gb = Math.round(timeshiftMinutesToDiskMbClient(norm) / 1024);
+      hintEl.textContent = `Proteção interna automática de disco: até ${gb} GB (ajustado conforme a duração).`;
+    }
+  }
+
+  /* =========================================================
+     VIEW: CONFIGURACOES (PLAYER + LIMITES DE DOWNLOAD)
+     ========================================================= */
+  async function renderSettingsView() {
+    const view = document.getElementById("view-settings");
+    if (!view) return;
+    const [settings, dlCfg] = await Promise.all([
+      window.MirmidownApi.get_settings(),
+      window.MirmidownApi.get_download_settings?.().catch(() => null),
+    ]);
+    if (dlCfg && dlCfg.ok !== false) {
+      appState.downloadSettings = {
+        max_concurrent: Number(dlCfg.max_concurrent ?? 0),
+        speed_limit_mbs: Number(dlCfg.speed_limit_mbs ?? 0),
+      };
+    }
+    const initConc = Number(appState.downloadSettings.max_concurrent ?? 0);
+    const initLimit = Number(appState.downloadSettings.speed_limit_mbs ?? 0);
+    const initSliderVal = dlSpeedLimitToSliderVal(initLimit);
+    const initTsMinutes =
+      settings.timeshift_max_disk_mb != null
+        ? timeshiftDiskMbToMinutesClient(settings.timeshift_max_disk_mb)
+        : normalizeTimeshiftMinutesClient(settings.timeshift_max_minutes ?? 120);
+    const initTsGb = Math.round(timeshiftMinutesToDiskMbClient(initTsMinutes) / 1024);
+    const initTsEnabled = Boolean(settings.timeshift_enabled);
+
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Configurações</h2>
+        <span class="catalog-meta">libmpv: ${esc(settings.mpv_version)}</span>
+      </div>
+
+      <div id="settings-preferences-card" class="surface-card settings-preferences-card">
+        <h3 class="section-title">Preferências do Player (libmpv) e Armazenamento</h3>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="pref-hwdec">Aceleração de hardware (GPU)</label>
+            <select id="pref-hwdec" class="select-native">
+              <option value="auto-safe" ${settings.hwdec === "auto-safe" ? "selected" : ""}>Automático seguro (d3d11va / DXVA2)</option>
+              <option value="d3d11va" ${settings.hwdec === "d3d11va" ? "selected" : ""}>Direct3D 11 (d3d11va)</option>
+              <option value="auto" ${settings.hwdec === "auto" ? "selected" : ""}>Automático completo</option>
+              <option value="no" ${settings.hwdec === "no" ? "selected" : ""}>Software (CPU)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="pref-aspect">Proporção padrão</label>
+            <select id="pref-aspect" class="select-native">
+              <option value="auto" ${settings.default_aspect_ratio === "auto" ? "selected" : ""}>Automático</option>
+              <option value="16:9" ${settings.default_aspect_ratio === "16:9" ? "selected" : ""}>16:9</option>
+              <option value="4:3" ${settings.default_aspect_ratio === "4:3" ? "selected" : ""}>4:3</option>
+              <option value="21:9" ${settings.default_aspect_ratio === "21:9" ? "selected" : ""}>21:9</option>
+              <option value="stretch" ${settings.default_aspect_ratio === "stretch" ? "selected" : ""}>Preencher tela</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="pref-reconnect">Tentativas de reconexão</label>
+            <div class="num-stepper-wrap">
+              <input id="pref-reconnect" type="number" min="0" max="10" class="input num-stepper-input" value="${settings.reconnect_max_attempts}" />
+              <div class="num-stepper-btns">
+                <button type="button" class="num-stepper-btn" id="pref-reconnect-dec" aria-label="Diminuir tentativas de reconexão" title="Diminuir">-</button>
+                <button type="button" class="num-stepper-btn" id="pref-reconnect-inc" aria-label="Aumentar tentativas de reconexão" title="Aumentar">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="pref-cache">Buffer em memória (segundos)</label>
+            ${(() => {
+              const presets = [0, 10, 30, 60];
+              const rawNum = Number(settings.cache_secs);
+              const selectedPreset = Number.isFinite(rawNum)
+                ? (presets.includes(rawNum)
+                    ? rawNum
+                    : (rawNum <= 0
+                        ? 0
+                        : presets.reduce((best, p) => {
+                            const db = Math.abs(best - rawNum);
+                            const dp = Math.abs(p - rawNum);
+                            return dp < db || (dp === db && p > best) ? p : best;
+                          }, 30)))
+                : 30;
+              return `
+                <select id="pref-cache" class="select-native">
+                  <option value="0" ${selectedPreset === 0 ? "selected" : ""}>0s — Tempo real (sem pré-buffer)</option>
+                  <option value="10" ${selectedPreset === 10 ? "selected" : ""}>10s — Baixa latência</option>
+                  <option value="30" ${selectedPreset === 30 ? "selected" : ""}>30s — Equilibrado (Recomendado)</option>
+                  <option value="60" ${selectedPreset === 60 ? "selected" : ""}>60s — 1 minuto (Conexão instável)</option>
+                </select>
+              `;
+            })()}
+          </div>
+          <div class="form-field">
+            <label for="pref-ts-enabled">Timeshift (TV ao vivo em disco)</label>
+            <select id="pref-ts-enabled" class="select-native">
+              <option value="1" ${initTsEnabled ? "selected" : ""}>Ativado (permite pausar e voltar ao vivo)</option>
+              <option value="0" ${!initTsEnabled ? "selected" : ""}>Desativado</option>
+            </select>
+          </div>
+          <div class="form-field ts-duration-field ${initTsEnabled ? "" : "is-disabled"}" id="pref-ts-duration-wrap">
+            <div class="dl-ctrl-speed-head">
+              <label class="dl-ctrl-label" for="pref-ts-duration">Duração do Timeshift</label>
+              <span class="dl-speed-badge" id="pref-ts-duration-label">${esc(formatTimeshiftDurationLabel(initTsMinutes))}</span>
+            </div>
+            <div class="dl-slider-wrap">
+              <input id="pref-ts-duration" class="dl-speed-slider" type="range" min="30" max="120" step="30" value="${initTsMinutes}" ${initTsEnabled ? "" : "disabled"} aria-label="Duração do Timeshift" />
+              <div class="dl-slider-scale">
+                <span>30 min</span>
+                <span>1h</span>
+                <span>1h30</span>
+                <span>2h</span>
+              </div>
+            </div>
+            <span class="text-muted dl-ctrl-hint" id="pref-ts-duration-hint">Proteção interna automática de disco: até ${initTsGb} GB (ajustado conforme a duração).</span>
+          </div>
+        </div>
+
+        <div class="form-field" style="margin-bottom:14px;">
+          <label for="pref-dl-dir">Pasta padrão de Downloads VOD</label>
+          <div class="inline-row">
+            <input id="pref-dl-dir" type="text" class="input" value="${esc(settings.downloads_dir)}" readonly />
+            <button type="button" class="btn btn-secondary" id="pref-choose-dl">
+              <span class="btn-ico">${ico("folder")}</span><span>Escolher</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="inline-row" style="justify-content:space-between;flex-wrap:wrap;">
+          <span class="catalog-meta">Banco SQLite: ${esc(settings.db_path)}</span>
+          <div class="inline-row">
+            <button type="button" class="btn btn-secondary" id="pref-clear-thumbs">
+              <span class="btn-ico">${ico("clean")}</span><span>Limpar cache de miniaturas</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="pref-save-btn">
+              <span class="btn-ico">${ico("check")}</span><span>Salvar preferências</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <section id="settings-downloads-card" class="surface-card settings-downloads-card" aria-label="Downloads VOD (Simultâneos e Velocidade)">
+        <h3 class="section-title">Downloads VOD (Simultâneos e Velocidade)</h3>
+        <div class="settings-downloads-grid">
+          <div class="dl-ctrl-group">
+            <label class="dl-ctrl-label" for="dl-max-concurrent">Downloads simultâneos</label>
+            <select id="dl-max-concurrent" class="select-native dl-ctrl-select" title="Atenção: cada provedor IPTV limita o total de conexões simultâneas da conta.">
+              <option value="1" ${initConc === 1 ? "selected" : ""}>1 simultâneo</option>
+              <option value="2" ${initConc === 2 ? "selected" : ""}>2 simultâneos</option>
+              <option value="3" ${initConc === 3 ? "selected" : ""}>3 simultâneos</option>
+              <option value="4" ${initConc === 4 ? "selected" : ""}>4 simultâneos</option>
+              <option value="5" ${initConc === 5 ? "selected" : ""}>5 simultâneos</option>
+              <option value="0" ${initConc === 0 ? "selected" : ""}>Ilimitado (Padrão)</option>
+            </select>
+            <span class="text-muted dl-ctrl-hint">Atenção: cada provedor IPTV limita o total de conexões simultâneas da conta. Alterações são aplicadas em tempo real sem reiniciar o app.</span>
+          </div>
+
+          <div class="dl-ctrl-group">
+            <div class="dl-ctrl-speed-head">
+              <label class="dl-ctrl-label" for="dl-speed-limit">Limite de velocidade</label>
+              <span class="dl-speed-badge ${initLimit <= 0 ? "is-unlimited" : ""}" id="dl-speed-limit-label">${esc(formatDlSpeedLimitLabel(initLimit))}</span>
+            </div>
+            <div class="dl-slider-wrap">
+              <input id="dl-speed-limit" class="dl-speed-slider" type="range" min="10" max="110" step="10" value="${initSliderVal}" aria-label="Limite de velocidade global de downloads" />
+              <div class="dl-slider-scale">
+                <span>10 MB/s</span>
+                <span>50 MB/s</span>
+                <span>100 MB/s</span>
+                <span>Ilimitado</span>
+              </div>
+            </div>
+            <span class="text-muted dl-ctrl-hint">Soma global entre todos os downloads ativos. Em Ilimitado, nenhum limitador é aplicado.</span>
+          </div>
+        </div>
+      </section>
+    `;
+
+    // Stepper escuro de Tentativas de reconexao (#pref-reconnect)
+    const reconnectInp = view.querySelector("#pref-reconnect");
+    const stepReconnect = (delta) => {
+      if (!reconnectInp) return;
+      const minV = Number(reconnectInp.min || 0);
+      const maxV = Number(reconnectInp.max || 10);
+      const cur = Number.isFinite(Number(reconnectInp.value)) ? Number(reconnectInp.value) : 3;
+      const next = Math.max(minV, Math.min(maxV, cur + delta));
+      reconnectInp.value = String(next);
+    };
+    view.querySelector("#pref-reconnect-dec")?.addEventListener("click", () => stepReconnect(-1));
+    view.querySelector("#pref-reconnect-inc")?.addEventListener("click", () => stepReconnect(1));
+
+    // Slider roxo de Duracao do Timeshift (#pref-ts-duration) + estado ativado/desativado
+    const tsEnabledSel = view.querySelector("#pref-ts-enabled");
+    const tsWrap = view.querySelector("#pref-ts-duration-wrap");
+    const tsSliderEl = view.querySelector("#pref-ts-duration");
+    const tsLabelEl = view.querySelector("#pref-ts-duration-label");
+    const tsHintEl = view.querySelector("#pref-ts-duration-hint");
+    updateTimeshiftSliderVisual(tsSliderEl, tsLabelEl, tsHintEl, initTsMinutes);
+
+    const syncTsEnabledVisual = () => {
+      const enabled = tsEnabledSel ? tsEnabledSel.value === "1" : true;
+      tsWrap?.classList.toggle("is-disabled", !enabled);
+      if (tsSliderEl) tsSliderEl.disabled = !enabled;
+    };
+    tsEnabledSel?.addEventListener("change", syncTsEnabledVisual);
+    tsSliderEl?.addEventListener("input", () => {
+      updateTimeshiftSliderVisual(tsSliderEl, tsLabelEl, tsHintEl, tsSliderEl.value);
+    });
+
+    // Preferencias do Player
+    view.querySelector("#pref-choose-dl")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.choose_downloads_dir();
+      if (res && res.ok) {
+        const inp = view.querySelector("#pref-dl-dir");
+        if (inp) inp.value = res.path;
+        showToast("Pasta de downloads atualizada.", "success");
+      }
+    });
+
+    view.querySelector("#pref-clear-thumbs")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.clear_image_cache();
+      showToast(`Cache limpo (${res?.removed || 0} arquivo(s)).`, "success");
+    });
+
+    view.querySelector("#pref-save-btn")?.addEventListener("click", async () => {
+      const tsMinutes = normalizeTimeshiftMinutesClient(tsSliderEl ? tsSliderEl.value : 120);
+      const tsDiskMb = timeshiftMinutesToDiskMbClient(tsMinutes);
+      const payload = {
+        hwdec: view.querySelector("#pref-hwdec").value,
+        default_aspect_ratio: view.querySelector("#pref-aspect").value,
+        reconnect_max_attempts: Math.max(0, Math.min(10, Number(view.querySelector("#pref-reconnect").value) || 0)),
+        cache_secs: Number(view.querySelector("#pref-cache").value),
+        timeshift_enabled: view.querySelector("#pref-ts-enabled").value === "1",
+        timeshift_max_minutes: tsMinutes,
+        timeshift_max_disk_mb: tsDiskMb,
+        downloads_dir: view.querySelector("#pref-dl-dir").value,
+      };
+      const res = await window.MirmidownApi.save_settings(payload);
+      if (res && res.ok) {
+        showToast("Preferências salvas e aplicadas ao libmpv.", "success");
+      }
+    });
+
+    // Controles em tempo real de Downloads VOD (Simultaneos + Limite de velocidade)
+    const selEl = view.querySelector("#dl-max-concurrent");
+    const sliderEl = view.querySelector("#dl-speed-limit");
+    const labelEl = view.querySelector("#dl-speed-limit-label");
+    updateDlSliderVisual(sliderEl, labelEl, initSliderVal);
+
+    selEl?.addEventListener("change", () => {
+      const nextConc = Number(selEl.value);
+      const curLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 110);
+      persistDownloadSettingsNow(nextConc, curLimit);
+    });
+
+    const onSliderDragStart = () => {
+      appState.dlSliderDragging = true;
+    };
+    const onSliderCommit = () => {
+      appState.dlSliderDragging = false;
+      if (appState.dlSaveDebounceTimer) {
+        clearTimeout(appState.dlSaveDebounceTimer);
+        appState.dlSaveDebounceTimer = null;
+      }
+      const nextConc = Number(selEl ? selEl.value : appState.downloadSettings.max_concurrent);
+      const nextLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 110);
+      appState.dlSaveDebounceTimer = setTimeout(() => {
+        appState.dlSaveDebounceTimer = null;
+        persistDownloadSettingsNow(nextConc, nextLimit);
+      }, 60);
+    };
+
+    sliderEl?.addEventListener("pointerdown", onSliderDragStart);
+    sliderEl?.addEventListener("mousedown", onSliderDragStart);
+    sliderEl?.addEventListener("input", () => {
+      appState.dlSliderDragging = true;
+      updateDlSliderVisual(sliderEl, labelEl, sliderEl.value);
+    });
+    sliderEl?.addEventListener("change", onSliderCommit);
+    sliderEl?.addEventListener("pointerup", () => {
+      appState.dlSliderDragging = false;
+    });
+  }
+
+  /* =========================================================
+     MODAIS DE FONTES (NOMEAR, ADICIONAR/EDITAR, COLAR E LOTE)
+     ========================================================= */
+  function openRenameSourceModal(src) {
+    const modal = openModal(
+      "Nomear fonte IPTV",
+      `
+        <div class="form-field">
+          <label>Perfil técnico</label>
+          <div class="catalog-meta">${esc(src.technical_profile || src.server)}</div>
+        </div>
+        <div class="form-field">
+          <label for="rename-input">Apelido personalizado</label>
+          <input id="rename-input" type="text" class="input" value="${esc(src.custom_nickname || "")}" placeholder="Ex.: Lista Principal 4K" />
+        </div>
+      `,
+      `
+        <button type="button" class="btn btn-secondary" id="m-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="m-save">Salvar nome</button>
+      `
+    );
+    const inp = modal.querySelector("#rename-input");
+    inp?.focus();
+    modal.querySelector("#m-cancel")?.addEventListener("click", closeModal);
+    modal.querySelector("#m-save")?.addEventListener("click", async () => {
+      const newName = (inp?.value || "").trim();
+      if (!newName) {
+        showToast("Digite um nome para a fonte.", "error");
+        return;
+      }
+      const res = await window.MirmidownApi.rename_source(src.id, newName);
+      if (res && res.ok) {
+        closeModal();
+        showToast(`Fonte renomeada para "${newName}".`, "success");
+        await refreshSourcesState();
+        renderListsView();
+      } else {
+        showToast(res?.message || "Erro ao renomear.", "error");
+      }
+    });
+  }
+
+  function openAddEditSourceModal(existing) {
+    const isEdit = Boolean(existing);
+    const modal = openModal(
+      isEdit ? "Editar fonte IPTV" : "Adicionar fonte IPTV",
+      `
+        <div class="form-field">
+          <label for="src-name">Nome / Apelido</label>
+          <input id="src-name" type="text" class="input" value="${esc(existing?.name || "")}" placeholder="Ex.: Lista IPTV Principal" />
+        </div>
+        <div class="form-field">
+          <label for="src-type">Tipo</label>
+          <select id="src-type" class="select-native">
+            <option value="xtream" ${existing?.source_type === "xtream" ? "selected" : ""}>Xtream Codes (Servidor + Usuário + Senha)</option>
+            <option value="m3u_url" ${!existing || existing.source_type === "m3u_url" ? "selected" : ""}>URL M3U / M3U8</option>
+            <option value="m3u_file" ${existing?.source_type === "m3u_file" ? "selected" : ""}>Arquivo M3U local</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="src-url">URL do servidor / playlist</label>
+          <input id="src-url" type="text" class="input" value="${esc(existing?.url_or_path || "")}" placeholder="http://servidor.com:8080" />
+        </div>
+        <div class="form-grid" style="margin-bottom:0;">
+          <div class="form-field">
+            <label for="src-user">Usuário (Xtream)</label>
+            <input id="src-user" type="text" class="input" value="${esc(existing?.username || "")}" />
+          </div>
+          <div class="form-field">
+            <label for="src-pass">Senha (Xtream)</label>
+            <input id="src-pass" type="password" class="input" placeholder="${isEdit ? "Manter senha atual" : ""}" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="src-epg">URL EPG XMLTV (opcional)</label>
+          <input id="src-epg" type="text" class="input" value="${esc(existing?.epg_url || "")}" />
+        </div>
+      `,
+      `
+        <button type="button" class="btn btn-secondary" id="m-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="m-save">${isEdit ? "Salvar alterações" : "Criar fonte"}</button>
+      `
+    );
+
+    modal.querySelector("#m-cancel")?.addEventListener("click", closeModal);
+    modal.querySelector("#m-save")?.addEventListener("click", async () => {
+      const payload = {
+        name: modal.querySelector("#src-name").value.trim(),
+        source_type: modal.querySelector("#src-type").value,
+        url_or_path: modal.querySelector("#src-url").value.trim(),
+        username: modal.querySelector("#src-user").value.trim(),
+        password: modal.querySelector("#src-pass").value,
+        epg_url: modal.querySelector("#src-epg").value.trim(),
+        activate: !isEdit,
+      };
+      const res = isEdit
+        ? await window.MirmidownApi.update_source(existing.id, payload)
+        : await window.MirmidownApi.create_source(payload);
+      if (res && res.ok) {
+        closeModal();
+        showToast(isEdit ? "Fonte atualizada." : "Fonte adicionada.", "success");
+        await refreshSourcesState();
+        renderListsView();
+      } else {
+        showToast(res?.message || "Erro ao salvar fonte.", "error");
+      }
+    });
+  }
+
+  function openPasteImportModal() {
+    const modal = openModal(
+      "Colar lista ou credenciais IPTV",
+      `
+        <p class="catalog-meta">Cole URLs M3U/M3U8, links get.php ou blocos Xtream (Host / User / Pass). Todas as listas serão testadas automaticamente em paralelo — somente listas válidas serão salvas e a primeira válida será ativada na hora.</p>
+        <textarea id="paste-raw" class="textarea" placeholder="Cole aqui suas listas ou credenciais..."></textarea>
+      `,
+      `
+        <button type="button" class="btn btn-secondary" id="m-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="m-validate-paste">
+          <span class="btn-ico">${ico("bolt")}</span><span>Validar e importar</span>
+        </button>
+      `
+    );
+    modal.querySelector("#paste-raw")?.focus();
+    modal.querySelector("#m-cancel")?.addEventListener("click", closeModal);
+    modal.querySelector("#m-validate-paste")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const raw = modal.querySelector("#paste-raw")?.value || "";
+      if (!raw.trim()) {
+        showToast("Cole pelo menos uma URL M3U ou credencial Xtream.", "error");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const res = await window.MirmidownApi.import_sources_text(raw);
+        if (res && res.ok && res.started) {
+          closeModal();
+          startBatchImportTracking(res.status, true);
+        } else {
+          btn.disabled = false;
+          showToast(res?.message || "Nenhuma fonte válida detectada no texto colado.", "error");
+        }
+      } catch (err) {
+        btn.disabled = false;
+        showToast(`Erro ao iniciar triagem: ${err?.message || err}`, "error");
+      }
+    });
+  }
+
+  function openCandidatesPreviewModal(candidates, formatLabel, warnings) {
+    const modal = openModal(
+      `Fontes detectadas (${candidates.length})`,
+      `
+        <div class="catalog-meta">Formato detectado: <strong>${esc(formatLabel)}</strong></div>
+        ${warnings.length ? `<div class="catalog-meta" style="color:#FCA5A5;">${esc(warnings.join(" · "))}</div>` : ""}
+        <div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+          ${candidates
+            .slice(0, 60)
+            .map((c) => `<div class="sdm-item"><div class="sdm-item-name">${esc(c.name)}</div><div class="sdm-item-sub">${esc(c.source_type)} · ${esc(c.url_or_path)} ${c.username ? "· " + esc(c.username) : ""}</div></div>`)
+            .join("") || `<div class="catalog-meta">Nenhuma fonte válida detectada.</div>`}
+          ${candidates.length > 60 ? `<div class="catalog-meta">... e mais ${candidates.length - 60} fonte(s).</div>` : ""}
+        </div>
+      `,
+      `
+        <button type="button" class="btn btn-secondary" id="m-cancel">Fechar</button>
+        ${candidates.length ? `<button type="button" class="btn btn-primary" id="m-batch-test"><span class="btn-ico">${ico("bolt")}</span><span>Validar em lote e ativar</span></button>` : ""}
+      `
+    );
+
+    modal.querySelector("#m-cancel")?.addEventListener("click", closeModal);
+    modal.querySelector("#m-batch-test")?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const started = await window.MirmidownApi.batch_test_and_import(candidates, null);
+      if (!started || !started.ok) {
+        e.currentTarget.disabled = false;
+        showToast(started?.message || "Erro ao iniciar teste em lote.", "error");
+        return;
+      }
+      closeModal();
+      startBatchImportTracking(started.status, true);
+    });
+  }
+
+  /* =========================================================
+     INICIALIZACAO GLOBAL
+     ========================================================= */
+  function bindShellEvents() {
+    window.MirmidownIcons.hydrate(document);
+
+    // Navegacao lateral
+    document.querySelectorAll(".nav-btn[data-section]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        navigate(btn.getAttribute("data-section"));
+      });
+    });
+
+    // Atalho no card FONTE ATIVA da sidebar leva para a aba Listas
+    document.getElementById("active-source-card")?.addEventListener("click", () => {
+      navigate("lists");
+    });
+
+    // Busca contextual por aba (Downloads e Listas filtram localmente; demais abas pesquisam catalogo IPTV)
+    const searchInput = document.getElementById("global-search-input");
+    searchInput?.addEventListener("input", () => {
+      if (appState.currentSection === "downloads") {
+        appState.downloadsSearchQuery = searchInput.value || "";
+        if (appState.downloadsDataCache) {
+          renderDownloadsFromData(appState.downloadsDataCache);
+        } else {
+          renderDownloadsView();
+        }
+      } else if (appState.currentSection === "lists") {
+        appState.sourcesQuery = searchInput.value || "";
+        const localSearch = document.getElementById("sources-filter-search");
+        if (localSearch && document.activeElement !== localSearch) {
+          localSearch.value = appState.sourcesQuery;
+        }
+        refreshSettingsTableLive();
+      }
+    });
+
+    document.getElementById("global-search-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = searchInput?.value || "";
+      if (appState.currentSection === "settings") {
+        return;
+      }
+      if (appState.currentSection === "downloads") {
+        appState.downloadsSearchQuery = q;
+        if (appState.downloadsDataCache) {
+          renderDownloadsFromData(appState.downloadsDataCache);
+        } else {
+          await renderDownloadsView();
+        }
+        return;
+      }
+      if (appState.currentSection === "lists") {
+        appState.sourcesQuery = q;
+        const localSearch = document.getElementById("sources-filter-search");
+        if (localSearch) localSearch.value = q;
+        refreshSettingsTableLive();
+        return;
+      }
+      await runGlobalSearch(q);
+    });
+
+    // Eventos do modal dedicado de triagem em lote
+    const batchModal = document.getElementById("batch-import-modal");
+    document.getElementById("batch-continue-bg-btn")?.addEventListener("click", () => {
+      minimizeBatchImportModal();
+    });
+    document.getElementById("batch-modal-min-x")?.addEventListener("click", () => {
+      minimizeBatchImportModal();
+    });
+    document.getElementById("batch-stop-btn")?.addEventListener("click", () => {
+      stopBatchImport();
+    });
+    batchModal?.addEventListener("click", (e) => {
+      if (e.target === batchModal) {
+        minimizeBatchImportModal();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (!document.getElementById("modal-root")?.classList.contains("hidden")) {
+          closeModal();
+        } else if (!document.getElementById("batch-import-modal")?.classList.contains("hidden")) {
+          minimizeBatchImportModal();
+        }
+      }
+    });
+
+    updateTopbarSearchContext(appState.currentSection);
+  }
+
+  window.MirmidownApp = {
+    navigate,
+    activatePlayerView,
+    returnToDetailContext,
+    openMovieDetail,
+    openSeriesDetail,
+    showToast,
+    syncFavoriteAcrossDOM,
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindShellEvents();
+    window.MirmidownPlayer.init();
+    runStartupWithSplash();
+  });
+})();

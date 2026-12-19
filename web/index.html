@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirmidown IPTV 2.0</title>
+  <link rel="stylesheet" href="/styles/theme.css" />
+  <link rel="stylesheet" href="/styles/components.css" />
+</head>
+<body>
+  <!-- Camadas de iluminacao ambiente roxa/violeta animadas por GPU -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-lines"></div>
+  </div>
+
+  <!-- Tela de carregamento e pre-aquecimento pesado na abertura -->
+  <div id="boot-splash" class="splash-overlay" role="status" aria-live="polite">
+    <div class="splash-card">
+      <div class="splash-inner">
+        <div class="splash-logo-wrap">
+          <img src="/assets/logo_mirmidown.png" alt="Mirmidown IPTV" class="splash-logo" />
+        </div>
+        <div class="splash-divider"></div>
+        <div class="splash-status-row">
+          <span id="splash-status-text" class="splash-status-text">Preparando ambiente portátil...</span>
+          <span id="splash-pct-text" class="splash-pct-text">0%</span>
+        </div>
+        <div id="splash-detail-text" class="splash-detail-text">Inicializando banco de dados e motor libmpv...</div>
+        <div class="splash-progress-track">
+          <div id="splash-progress-bar" class="splash-progress-bar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shell principal do aplicativo -->
+  <div id="app-shell" class="app-shell">
+    <!-- Barra lateral esquerda -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo_mirmidown.png" alt="Mirmidown IPTV" class="sidebar-logo" />
+      </div>
+      <div class="sidebar-divider"></div>
+
+      <nav class="sidebar-nav" aria-label="Navegação principal">
+        <button class="nav-btn active" data-section="home">
+          <span class="nav-ico" data-icon="home"></span>
+          <span>Início</span>
+        </button>
+        <button class="nav-btn" data-section="live">
+          <span class="nav-ico" data-icon="live"></span>
+          <span>TV ao vivo</span>
+        </button>
+        <button class="nav-btn" data-section="movies">
+          <span class="nav-ico" data-icon="movies"></span>
+          <span>Filmes</span>
+        </button>
+        <button class="nav-btn" data-section="series">
+          <span class="nav-ico" data-icon="series"></span>
+          <span>Séries</span>
+        </button>
+        <button class="nav-btn" data-section="my_list" data-view="favorites" aria-label="Favoritos">
+          <span class="nav-ico" data-icon="my_list"></span>
+          <span>Favoritos</span>
+        </button>
+        <button class="nav-btn" data-section="downloads" data-view="downloads" aria-label="Downloads">
+          <span class="nav-ico" data-icon="downloads"></span>
+          <span>Downloads</span>
+          <span id="nav-downloads-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-btn" data-section="lists" data-view="lists" aria-label="Listas">
+          <span class="nav-ico" data-icon="lists"></span>
+          <span>Listas</span>
+        </button>
+        <button class="nav-btn" data-section="settings" data-view="settings" aria-label="Configurações">
+          <span class="nav-ico" data-icon="settings"></span>
+          <span>Configurações</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <!-- Card FONTE ATIVA no canto inferior esquerdo -->
+      <div id="active-source-card" class="active-source-card">
+        <div class="asc-header">
+          <span class="asc-caption">FONTE ATIVA</span>
+          <span id="asc-status-pill" class="asc-pill offline">
+            <span class="asc-dot"></span>
+            <span id="asc-status-text">INATIVA</span>
+          </span>
+        </div>
+        <div id="asc-name" class="asc-name" title="Nenhuma fonte ativa">Nenhuma fonte ativa</div>
+        <div id="asc-profile" class="asc-profile">Importe em Listas</div>
+        <div class="asc-divider"></div>
+        <div id="asc-metrics" class="asc-metrics">0 itens</div>
+      </div>
+    </aside>
+
+    <!-- Coluna principal -->
+    <div class="main-column">
+      <!-- Barra superior (busca contextual por aba) -->
+      <header id="topbar" class="topbar">
+        <form id="global-search-form" class="search-form">
+          <div class="search-box">
+            <span class="search-ico" data-icon="search"></span>
+            <input
+              id="global-search-input"
+              type="text"
+              placeholder="Buscar canais, filmes ou séries..."
+              autocomplete="off"
+            />
+          </div>
+          <button type="submit" class="btn btn-primary">Buscar</button>
+        </form>
+      </header>
+
+      <!-- Views dinamicas -->
+      <main id="views" class="views-host">
+        <section id="view-home" class="view active"></section>
+        <section id="view-live" class="view"></section>
+        <section id="view-movies" class="view"></section>
+        <section id="view-series" class="view"></section>
+        <section id="view-my_list" class="view"></section>
+        <section id="view-downloads" class="view"></section>
+        <section id="view-lists" class="view"></section>
+        <section id="view-settings" class="view"></section>
+        <section id="view-detail" class="view"></section>
+        <section id="view-search" class="view"></section>
+
+        <!-- View do Player Hibrido (libmpv nativo sobre #video-viewport) -->
+        <section id="view-player" class="view player-view">
+          <div id="player-header" class="player-header">
+            <button id="player-back-btn" type="button" class="btn btn-secondary">
+              <span class="btn-ico" data-icon="back"></span>
+              <span>Voltar</span>
+            </button>
+            <div class="player-title-wrap">
+              <h2 id="player-title" class="player-title">Nenhuma mídia</h2>
+              <span id="player-live-badge" class="badge-live hidden">AO VIVO</span>
+              <span id="player-resolution-badge" class="badge-resolution hidden" aria-label="Resolução do vídeo"></span>
+            </div>
+            <div class="player-header-actions">
+              <button id="player-fav-btn" type="button" class="btn btn-secondary hidden">
+                <span class="btn-ico" data-icon="star_outline"></span>
+                <span>Favoritar</span>
+              </button>
+              <button id="player-fs-btn" type="button" class="btn btn-secondary">
+                <span class="btn-ico" data-icon="fullscreen"></span>
+                <span>Tela cheia</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="player-status-bar" class="player-status-bar hidden">
+            <span id="player-status-msg">Conectando...</span>
+            <button id="player-retry-btn" type="button" class="btn btn-primary btn-sm hidden">
+              <span class="btn-ico" data-icon="sync"></span>
+              <span>Tentar novamente</span>
+            </button>
+          </div>
+
+          <!-- Area exata onde a janela filha Win32 do libmpv e ancorada via ResizeObserver -->
+          <div id="video-viewport" class="video-viewport"></div>
+
+          <!-- Cartao de contagem regressiva de proximo episodio (exclusivo para series ao fim natural) -->
+          <div id="next-episode-card" class="next-episode-card hidden" role="dialog" aria-live="polite" aria-label="Próximo episódio">
+            <div class="next-ep-header">
+              <span id="next-ep-badge" class="next-ep-badge">PRÓXIMO EPISÓDIO EM 5S</span>
+              <span id="next-ep-code" class="next-ep-code hidden">S01E02</span>
+            </div>
+            <div id="next-ep-title" class="next-ep-title">Próximo episódio</div>
+            <div class="next-ep-progress-track">
+              <div id="next-ep-progress-fill" class="next-ep-progress-fill" style="width: 100%;"></div>
+            </div>
+            <div class="next-ep-actions">
+              <button id="next-ep-play-btn" type="button" class="btn btn-primary btn-sm">
+                <span class="btn-ico" data-icon="play"></span>
+                <span>Reproduzir agora</span>
+              </button>
+              <button id="next-ep-cancel-btn" type="button" class="btn btn-secondary btn-sm">
+                <span>Cancelar</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="player-controls" class="player-controls">
+            <div class="player-seek-row player-progress-row">
+              <span id="player-elapsed" class="time-lbl">00:00</span>
+              <button
+                id="btn-back-to-live"
+                type="button"
+                class="live-edge-pill is-live-now hidden"
+                title="Transmissão ao vivo"
+                aria-label="Ao vivo"
+              >
+                <span class="live-edge-dot" aria-hidden="true"></span>
+                <span class="live-edge-text">Ao vivo</span>
+              </button>
+              <input id="player-seek-slider" type="range" min="0" max="1000" value="0" class="range-slider seek-slider" />
+              <span id="player-duration" class="time-lbl">00:00</span>
+              <span id="player-ts-buf" class="ts-buf-lbl hidden">Buffer: 00:00</span>
+            </div>
+
+            <div class="player-btn-row">
+              <div class="player-left-controls">
+                <button id="player-play-pause-btn" type="button" class="btn btn-primary">
+                  <span class="btn-ico" data-icon="pause"></span>
+                  <span>Pausar</span>
+                </button>
+                <button id="player-seek-back-btn" type="button" class="btn btn-secondary btn-sm btn-seek-step" title="Retroceder 10 segundos (Seta esquerda)">
+                  <span class="btn-ico" data-icon="rewind_10"></span>
+                  <span>-10s</span>
+                </button>
+                <button id="player-seek-fwd-btn" type="button" class="btn btn-secondary btn-sm btn-seek-step" title="Avançar 10 segundos (Seta direita)">
+                  <span class="btn-ico" data-icon="forward_10"></span>
+                  <span>+10s</span>
+                </button>
+                <button id="player-stop-btn" type="button" class="btn btn-secondary">
+                  <span class="btn-ico" data-icon="stop"></span>
+                  <span>Parar</span>
+                </button>
+                <button id="player-mute-btn" type="button" class="btn btn-secondary btn-icon" title="Silenciar / Ativar som">
+                  <span class="btn-ico" data-icon="volume_on"></span>
+                </button>
+                <input id="player-volume-slider" type="range" min="0" max="100" value="80" class="range-slider volume-slider" />
+              </div>
+
+              <div class="player-right-controls">
+                <div class="dropup-group">
+                  <span class="dropup-label">Áudio:</span>
+                  <div class="dropup" id="dropup-audio">
+                    <button type="button" class="dropup-trigger" data-dropup="audio">
+                      <span class="dropup-value">Padrão</span>
+                      <span class="dropup-arrow" data-icon="chevron_up"></span>
+                    </button>
+                    <div class="dropup-menu hidden" id="dropup-menu-audio"></div>
+                  </div>
+                </div>
+
+                <div class="dropup-group">
+                  <span class="dropup-label">Legenda:</span>
+                  <div class="dropup" id="dropup-sub">
+                    <button type="button" class="dropup-trigger" data-dropup="sub">
+                      <span class="dropup-value">Desativada</span>
+                      <span class="dropup-arrow" data-icon="chevron_up"></span>
+                    </button>
+                    <div class="dropup-menu hidden" id="dropup-menu-sub"></div>
+                  </div>
+                </div>
+
+                <div class="dropup-group">
+                  <span class="dropup-label">Proporção:</span>
+                  <div class="dropup" id="dropup-aspect">
+                    <button type="button" class="dropup-trigger" data-dropup="aspect">
+                      <span class="dropup-value">Automático</span>
+                      <span class="dropup-arrow" data-icon="chevron_up"></span>
+                    </button>
+                    <div class="dropup-menu hidden" id="dropup-menu-aspect"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Raiz de modais e notificacoes -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Modal dedicado de triagem em lote (pode ser minimizado para segundo plano) -->
+  <div id="batch-import-modal" class="modal-root hidden" role="dialog" aria-modal="true" aria-labelledby="batch-modal-title">
+    <div class="modal-card batch-modal-card">
+      <div class="modal-header">
+        <div class="batch-modal-title-wrap">
+          <span class="batch-modal-spinner animate-spin" data-icon="sync"></span>
+          <h3 id="batch-modal-title" class="modal-title">Validando listas IPTV...</h3>
+        </div>
+        <button type="button" class="btn btn-secondary btn-icon btn-sm" id="batch-modal-min-x" title="Minimizar para segundo plano">
+          <span class="btn-ico" data-icon="chevron_down"></span>
+        </button>
+      </div>
+
+      <div class="modal-body batch-modal-body">
+        <div class="batch-progress-header">
+          <span id="batch-modal-tested" class="batch-tested-lbl">Testadas: 0 / 0</span>
+          <span id="batch-modal-pct" class="batch-pct-lbl">0%</span>
+        </div>
+
+        <div class="batch-progress-track">
+          <div id="batch-modal-bar" class="batch-progress-fill" style="width: 0%;"></div>
+        </div>
+
+        <div class="batch-stats-grid">
+          <div class="batch-stat-pill approved">
+            <span class="batch-stat-ico" data-icon="check"></span>
+            <div class="batch-stat-text">
+              <span class="batch-stat-label">Aprovadas</span>
+              <strong id="batch-modal-approved" class="batch-stat-value">0</strong>
+            </div>
+          </div>
+          <div class="batch-stat-pill failed">
+            <span class="batch-stat-ico" data-icon="error"></span>
+            <div class="batch-stat-text">
+              <span class="batch-stat-label">Reprovadas / Offline</span>
+              <strong id="batch-modal-failed" class="batch-stat-value">0</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="batch-host-row">
+          <span class="batch-host-ico" data-icon="server"></span>
+          <span class="batch-host-caption">Testando agora:</span>
+          <span id="batch-modal-host" class="batch-host-value">Preparando fila...</span>
+        </div>
+
+        <div id="batch-first-active-banner" class="batch-first-active-banner hidden">
+          <span class="batch-first-ico" data-icon="check"></span>
+          <div class="batch-first-text">
+            <strong>Primeira lista válida ativada!</strong>
+            <span>Você já pode assistir enquanto o restante é testado.</span>
+            <span id="batch-first-active-name" class="batch-first-name"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer batch-modal-footer">
+        <button type="button" class="btn btn-secondary" id="batch-stop-btn">
+          <span class="btn-ico" data-icon="stop"></span>
+          <span>Parar validação</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="batch-continue-bg-btn">
+          <span class="btn-ico" data-icon="play"></span>
+          <span>Continuar em segundo plano</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script src="/js/icons.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/player.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

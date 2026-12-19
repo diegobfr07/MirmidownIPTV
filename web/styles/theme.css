@@ -1,0 +1,142 @@
+/* Identidade Visual Mirmidown IPTV 2.0 — Roxo & Preto Obsidiana com Glassmorphism GPU */
+
+:root {
+  --bg-canvas: #07050A;
+  --bg-sidebar: rgba(11, 7, 18, 0.80);
+  --bg-surface: #120C1C;
+  --bg-glass: rgba(18, 12, 28, 0.72);
+  --bg-glass-strong: rgba(18, 12, 28, 0.88);
+  --bg-elevated: #1B1229;
+  --bg-hover: rgba(124, 58, 237, 0.18);
+
+  --border-subtle: 1px solid rgba(168, 85, 247, 0.28);
+  --border-bright: 1px solid #A855F7;
+  --border-lilac: 1px solid #C084FC;
+
+  --purple-deep: #5B21B6;
+  --purple: #7C3AED;
+  --purple-bright: #A855F7;
+  --lilac: #C084FC;
+  --lilac-light: #E9D5FF;
+  --grad-primary: linear-gradient(90deg, #5B21B6 0%, #7C3AED 55%, #A855F7 100%);
+  --grad-primary-hover: linear-gradient(90deg, #6D28D9 0%, #8B5CF6 55%, #C084FC 100%);
+
+  --success: #15803D;
+  --success-light: #4ADE80;
+  --danger: #B91C1C;
+  --danger-light: #F87171;
+  --pending: #2D1F42;
+
+  --text-primary: #FAF8FF;
+  --text-secondary: #C4B5D9;
+  --text-muted: #8B7CA3;
+
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --radius-badge: 6px;
+
+  --blur-glass: blur(18px);
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 24px rgba(124, 58, 237, 0.28);
+  --font-sans: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input, textarea {
+  user-select: text;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Fundo obsidiana com iluminacao radial roxa/violeta animada por GPU */
+.ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.45;
+  will-change: transform;
+}
+
+.orb-1 {
+  width: 560px;
+  height: 560px;
+  left: -120px;
+  bottom: -180px;
+  background: radial-gradient(circle, rgba(124, 58, 237, 0.55) 0%, rgba(91, 33, 182, 0.16) 55%, transparent 75%);
+  animation: orbFloat1 18s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  width: 500px;
+  height: 500px;
+  right: -110px;
+  top: -150px;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.42) 0%, rgba(109, 40, 217, 0.12) 58%, transparent 78%);
+  animation: orbFloat2 22s ease-in-out infinite alternate;
+}
+
+.ambient-lines {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(125deg, transparent 42%, rgba(168, 85, 247, 0.06) 50%, transparent 58%),
+    linear-gradient(132deg, transparent 62%, rgba(124, 58, 237, 0.05) 70%, transparent 78%);
+}
+
+@keyframes orbFloat1 {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(45px, -30px) scale(1.08); }
+}
+
+@keyframes orbFloat2 {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(-40px, 35px) scale(1.06); }
+}
+
+/* Scrollbars elegantes */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.32);
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--purple-bright);
+}
