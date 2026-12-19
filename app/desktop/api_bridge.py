@@ -2037,6 +2037,8 @@ class ApiBridge:
     @staticmethod
     def _normalize_menu_kind(kind: str | None) -> str:
         raw = str(kind or "").strip().lower()
+        if raw in {"settings", "gear", "config", "engrenagem"}:
+            return "settings"
         if raw in {"sub", "subtitle", "subtitles", "legenda"}:
             return "subtitle"
         if raw in {"audio", "áudio"}:
@@ -2044,6 +2046,53 @@ class ApiBridge:
         if raw in {"aspect", "ratio", "proporcao", "proporção"}:
             return "aspect"
         return raw
+
+    def _build_player_settings_sections(self, opts: dict[str, Any]) -> list[dict[str, Any]]:
+        """Constroi as 3 secoes do menu unificado estilo YouTube: Legenda, Audio e Proporcao."""
+        tracks = opts.get("tracks") or []
+
+        # 1. Legenda
+        sub_tracks = [t for t in tracks if t.get("track_type") == "sub"]
+        any_sub_sel = any(bool(t.get("selected", False)) for t in sub_tracks)
+        sub_items: list[dict[str, Any]] = [{"label": "Desativada", "value": "no", "selected": not any_sub_sel}]
+        sub_current = "Desativada"
+        for tr in sub_tracks:
+            lbl = str(tr.get("label") or f"Legenda {tr.get('track_id')}")
+            sel = bool(tr.get("selected", False))
+            if sel:
+                sub_current = lbl
+            sub_items.append({"label": lbl, "value": int(tr["track_id"]), "selected": sel})
+
+        # 2. Audio
+        audio_tracks = [t for t in tracks if t.get("track_type") == "audio"]
+        audio_items: list[dict[str, Any]] = []
+        audio_current = "Padrão"
+        if not audio_tracks:
+            audio_items.append({"label": "Padrão", "value": None, "selected": True})
+        else:
+            audio_current = str(audio_tracks[0].get("label") or f"Faixa {audio_tracks[0].get('track_id')}")
+            for tr in audio_tracks:
+                lbl = str(tr.get("label") or f"Faixa {tr.get('track_id')}")
+                sel = bool(tr.get("selected", False))
+                if sel:
+                    audio_current = lbl
+                audio_items.append({"label": lbl, "value": int(tr["track_id"]), "selected": sel})
+
+        # 3. Proporcao
+        cur_aspect = str(opts.get("aspect") or self._current_aspect or "auto")
+        aspect_items: list[dict[str, Any]] = []
+        aspect_current = ASPECT_MENU_OPTIONS[0][1]
+        for mode_val, lbl in ASPECT_MENU_OPTIONS:
+            sel = cur_aspect == mode_val
+            if sel:
+                aspect_current = lbl
+            aspect_items.append({"label": lbl, "value": mode_val, "selected": sel})
+
+        return [
+            {"key": "subtitle", "label": "Legenda", "current_label": sub_current, "items": sub_items},
+            {"key": "audio", "label": "Áudio", "current_label": audio_current, "items": audio_items},
+            {"key": "aspect", "label": "Proporção", "current_label": aspect_current, "items": aspect_items},
+        ]
 
     def close_native_player_menu(self, kind: str | None = None) -> dict[str, Any]:
         """Fecha o popup nativo do player imediatamente na thread WinForms e zera active_popup_kind de forma sincrona."""
@@ -2118,6 +2167,20 @@ class ApiBridge:
                 self.set_aspect_ratio(str(val or "auto"))
                 self.notify_pointer_move_from_video()
 
+        elif clean_kind == "settings":
+            sections = self._build_player_settings_sections(opts)
+
+            def _on_settings_select(section_key: str, val: Any) -> None:
+                norm_sec = self._normalize_menu_kind(section_key)
+                if norm_sec == "audio":
+                    if val is not None:
+                        self.set_audio_track(int(val))
+                elif norm_sec == "subtitle":
+                    self.set_subtitle_track(val)
+                elif norm_sec == "aspect":
+                    self.set_aspect_ratio(str(val or "auto"))
+                self.notify_pointer_move_from_video()
+
         else:
             return {"ok": False, "native": False, "opened": False, "active_kind": None, "message": f"Menu desconhecido: {clean_kind}"}
 
@@ -2166,28 +2229,41 @@ class ApiBridge:
                     self._last_closed_menu_ts = closed_ts
             self.notify_pointer_move_from_video()
 
-        try:
-            shown = self._mpv_host.show_native_popup_menu(
-                items,
+        if clean_kind == "settings":
+            shown = self._mpv_host.show_native_settings_menu(
+                sections,
                 kind=clean_kind,
                 client_x=cx,
                 client_y=cy,
                 anchor_right_x=crx,
                 screen_x=float(screen_x),
                 screen_y=float(screen_y),
-                on_select=_on_select,
+                on_select=_on_settings_select,
                 on_closed=_on_closed,
             )
-        except TypeError:
-            shown = self._mpv_host.show_native_popup_menu(
-                items,
-                client_x=cx,
-                client_y=cy,
-                screen_x=float(screen_x),
-                screen_y=float(screen_y),
-                on_select=_on_select,
-                on_closed=_on_closed,
-            )
+        else:
+            try:
+                shown = self._mpv_host.show_native_popup_menu(
+                    items,
+                    kind=clean_kind,
+                    client_x=cx,
+                    client_y=cy,
+                    anchor_right_x=crx,
+                    screen_x=float(screen_x),
+                    screen_y=float(screen_y),
+                    on_select=_on_select,
+                    on_closed=_on_closed,
+                )
+            except TypeError:
+                shown = self._mpv_host.show_native_popup_menu(
+                    items,
+                    client_x=cx,
+                    client_y=cy,
+                    screen_x=float(screen_x),
+                    screen_y=float(screen_y),
+                    on_select=_on_select,
+                    on_closed=_on_closed,
+                )
         with self._lock:
             if shown:
                 self._active_menu_kind = clean_kind
@@ -2196,7 +2272,7 @@ class ApiBridge:
             else:
                 self._active_menu_kind = None
 
-        return {
+        payload: dict[str, Any] = {
             "ok": True,
             "native": bool(shown),
             "opened": bool(shown),
@@ -2206,6 +2282,9 @@ class ApiBridge:
             "kind": clean_kind,
             "items": items,
         }
+        if clean_kind == "settings":
+            payload["sections"] = sections
+        return payload
 
     def get_player_state(self) -> dict[str, Any]:
         pointer_ms = max(self._last_pointer_activity_ms, self._mpv_host.last_pointer_activity_ms)

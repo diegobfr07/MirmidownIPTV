@@ -302,6 +302,7 @@ class NativeMpvHost:
         self._last_pointer_pos: tuple[int, int] | None = None
         self._double_click_seq: int = 0
         self._active_popup_menu: Any = None
+        self._active_settings_form: Any = None
         self._popup_open: bool = False
         self._active_popup_kind: str | None = None
         self._last_closed_popup_kind: str | None = None
@@ -1199,25 +1200,476 @@ class NativeMpvHost:
 
         return self._run_on_owner_thread(_open_menu)
 
+    def show_native_settings_menu(
+        self,
+        sections: list[dict[str, Any]],
+        *,
+        kind: str = "settings",
+        client_x: float | None = None,
+        client_y: float | None = None,
+        anchor_right_x: float | None = None,
+        screen_x: float | None = None,
+        screen_y: float | None = None,
+        on_select: Callable[[str, Any], None] | None = None,
+        on_closed: Callable[[], None] | None = None,
+    ) -> bool:
+        """Abre painel flutuante nativo translucido (estilo YouTube, 2 niveis) acima da engrenagem sem mover o HWND."""
+        norm_kind = str(kind or "settings").strip().lower() or "settings"
+        req = {
+            "kind": norm_kind,
+            "sections": list(sections),
+            "client_x": client_x,
+            "client_y": client_y,
+            "anchor_right_x": anchor_right_x,
+            "screen_x": screen_x,
+            "screen_y": screen_y,
+        }
+        self._last_popup_request = req
+
+        if sys.platform != "win32" or self._native_form is None:
+            return False
+
+        def _open_settings_overlay() -> None:
+            native_form = self._native_form
+            if native_form is None or getattr(native_form, "IsDisposed", False):
+                return
+            try:
+                import System.Drawing as Drawing  # type: ignore[import-not-found]
+                import System.Drawing.Drawing2D as Drawing2D  # type: ignore[import-not-found]
+                import System.Drawing.Text as DrawingText  # type: ignore[import-not-found]
+                import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+                # Fecha qualquer menu ou overlay anterior
+                if self._active_popup_menu is not None:
+                    prev_menu = self._active_popup_menu
+                    self._active_popup_menu = None
+                    try:
+                        prev_menu.Close()
+                        prev_menu.Dispose()
+                    except Exception:
+                        pass
+                if self._active_settings_form is not None:
+                    prev_form = self._active_settings_form
+                    self._active_settings_form = None
+                    try:
+                        prev_form.Close()
+                        prev_form.Dispose()
+                    except Exception:
+                        pass
+
+                bg_color = Drawing.Color.FromArgb(*POPUP_BG_RGB)                 # #120D22
+                hover_color = Drawing.Color.FromArgb(*POPUP_HOVER_RGB)           # #231844
+                selected_color = Drawing.Color.FromArgb(*POPUP_SELECTED_RGB)     # #36226C
+                border_color = Drawing.Color.FromArgb(*POPUP_BORDER_RGB)         # #422D7A
+                sel_border_color = Drawing.Color.FromArgb(*POPUP_SELECTED_BORDER_RGB)  # #8B5CF6
+                check_color = Drawing.Color.FromArgb(*POPUP_CHECK_RGB)           # #C084FC
+                text_primary = Drawing.Color.FromArgb(245, 243, 255)             # #F5F3FF
+                text_secondary = Drawing.Color.FromArgb(182, 173, 206)           # #B6ADCE
+                divider_color = Drawing.Color.FromArgb(52, 38, 92)
+
+                font_title = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel)
+                font_regular = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel)
+                font_value = Drawing.Font("Segoe UI", 12.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel)
+
+                menu_w = 276
+                row_h = 40
+                header_h = 40
+                pad_v = 8
+                max_visible_items = 7
+
+                # Ponto ancora inferior-direito em coordenadas de tela (8px acima da engrenagem)
+                if client_x is not None and client_y is not None:
+                    ref_x = anchor_right_x if anchor_right_x is not None else (client_x + menu_w)
+                    pt_anchor = native_form.PointToScreen(
+                        Drawing.Point(int(round(ref_x)), int(round(client_y)))
+                    )
+                    anchor_right_screen = int(pt_anchor.X)
+                    anchor_bottom_screen = int(pt_anchor.Y)
+                else:
+                    anchor_right_screen = int(round(screen_x or 0.0))
+                    anchor_bottom_screen = int(round(screen_y or 0.0))
+
+                form = WinForms.Form()
+                form.FormBorderStyle = getattr(WinForms.FormBorderStyle, "None")
+                form.ShowInTaskbar = False
+                form.StartPosition = WinForms.FormStartPosition.Manual
+                form.BackColor = bg_color
+                form.ForeColor = text_primary
+                form.Opacity = 0.93
+                form.KeyPreview = True
+                form.TopMost = False
+                try:
+                    form.Owner = native_form
+                except Exception:
+                    pass
+
+                state_box: dict[str, Any] = {
+                    "view": "main",
+                    "section": None,
+                    "hovered_idx": -1,
+                    "scroll_offset": 0,
+                    "closed_fired": False,
+                }
+
+                def _compute_height() -> int:
+                    if state_box["view"] == "main":
+                        return max(row_h, len(sections) * row_h) + pad_v * 2
+                    sec = state_box["section"] or {}
+                    n_items = len(sec.get("items") or [])
+                    vis_n = max(1, min(max_visible_items, n_items))
+                    return header_h + 1 + vis_n * row_h + pad_v * 2
+
+                def _position_and_resize() -> None:
+                    h = _compute_height()
+                    px = anchor_right_screen - menu_w
+                    py = anchor_bottom_screen - h
+                    try:
+                        sb = WinForms.Screen.FromPoint(
+                            Drawing.Point(px + menu_w // 2, max(0, anchor_bottom_screen))
+                        ).Bounds
+                        margin = 8
+                        px = max(int(sb.Left) + margin, min(px, int(sb.Right) - menu_w - margin))
+                        py = max(int(sb.Top) + margin, min(py, int(sb.Bottom) - h - margin))
+                    except Exception:
+                        pass
+                    form.Size = Drawing.Size(menu_w, h)
+                    form.Location = Drawing.Point(int(px), int(py))
+                    try:
+                        handle = getattr(form, "Handle", None)
+                        if handle is not None:
+                            apply_popup_rounded_chrome(int(handle.ToInt64()), form, radius=12)
+                    except Exception:
+                        pass
+
+                def _fire_closed_once() -> None:
+                    if state_box["closed_fired"]:
+                        return
+                    state_box["closed_fired"] = True
+                    is_current = self._active_settings_form is form
+                    if is_current:
+                        self._active_settings_form = None
+                        self.record_popup_closed(norm_kind)
+                    if on_closed is not None:
+                        try:
+                            on_closed()
+                        except Exception:
+                            pass
+
+                def _close_overlay() -> None:
+                    _fire_closed_once()
+                    try:
+                        if not getattr(form, "IsDisposed", False):
+                            form.Close()
+                            form.Dispose()
+                    except Exception:
+                        pass
+
+                def _row_rects() -> list[tuple[int, int, int]]:
+                    """Retorna lista de (idx, y_top, y_bottom) clicaveis na tela atual."""
+                    rows: list[tuple[int, int, int]] = []
+                    if state_box["view"] == "main":
+                        y = pad_v
+                        for idx in range(len(sections)):
+                            rows.append((idx, y, y + row_h))
+                            y += row_h
+                    else:
+                        # -100 representa o cabecalho "< Voltar"
+                        rows.append((-100, pad_v, pad_v + header_h))
+                        sec = state_box["section"] or {}
+                        items_list = sec.get("items") or []
+                        start = max(0, int(state_box["scroll_offset"]))
+                        vis = items_list[start : start + max_visible_items]
+                        y = pad_v + header_h + 1
+                        for local_i in range(len(vis)):
+                            rows.append((start + local_i, y, y + row_h))
+                            y += row_h
+                    return rows
+
+                def _on_paint(_s: Any, e: Any) -> None:
+                    g = e.Graphics
+                    g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+                    g.TextRenderingHint = DrawingText.TextRenderingHint.AntiAliasGridFit
+
+                    w = int(form.ClientSize.Width)
+                    h = int(form.ClientSize.Height)
+                    bg_b = Drawing.SolidBrush(bg_color)
+                    try:
+                        g.FillRectangle(bg_b, Drawing.Rectangle(0, 0, w, h))
+                    finally:
+                        bg_b.Dispose()
+
+                    # Borda externa arredondada 1px
+                    bpath = _build_rounded_rect_path(0, 0, max(2, w - 1), max(2, h - 1), 12)
+                    bpen = Drawing.Pen(border_color, 1.0)
+                    try:
+                        g.DrawPath(bpen, bpath)
+                    finally:
+                        bpen.Dispose()
+                        bpath.Dispose()
+
+                    sf_left = Drawing.StringFormat()
+                    sf_left.Alignment = Drawing.StringAlignment.Near
+                    sf_left.LineAlignment = Drawing.StringAlignment.Center
+                    sf_left.Trimming = Drawing.StringTrimming.EllipsisCharacter
+                    sf_left.FormatFlags = Drawing.StringFormatFlags.NoWrap
+
+                    sf_right = Drawing.StringFormat()
+                    sf_right.Alignment = Drawing.StringAlignment.Far
+                    sf_right.LineAlignment = Drawing.StringAlignment.Center
+                    sf_right.Trimming = Drawing.StringTrimming.EllipsisCharacter
+                    sf_right.FormatFlags = Drawing.StringFormatFlags.NoWrap
+
+                    try:
+                        if state_box["view"] == "main":
+                            y = pad_v
+                            for idx, sec in enumerate(sections):
+                                is_hov = state_box["hovered_idx"] == idx
+                                if is_hov:
+                                    rpath = _build_rounded_rect_path(6, y + 2, max(10, w - 13), row_h - 4, 8)
+                                    hbrush = Drawing.SolidBrush(hover_color)
+                                    try:
+                                        g.FillPath(hbrush, rpath)
+                                    finally:
+                                        hbrush.Dispose()
+                                        rpath.Dispose()
+
+                                lbl = str(sec.get("label", ""))
+                                cur = str(sec.get("current_label", ""))
+                                tb1 = Drawing.SolidBrush(text_primary)
+                                tb2 = Drawing.SolidBrush(text_secondary)
+                                cpen = Drawing.Pen(text_secondary, 1.6)
+                                cpen.StartCap = Drawing2D.LineCap.Round
+                                cpen.EndCap = Drawing2D.LineCap.Round
+                                try:
+                                    g.DrawString(lbl, font_title if is_hov else font_regular, tb1, Drawing.RectangleF(16.0, float(y), 104.0, float(row_h)), sf_left)
+                                    g.DrawString(cur, font_value, tb2, Drawing.RectangleF(118.0, float(y), float(w - 148), float(row_h)), sf_right)
+                                    cy = y + row_h / 2.0
+                                    cx = float(w - 18)
+                                    g.DrawLines(cpen, [Drawing.PointF(cx - 3.5, cy - 4.5), Drawing.PointF(cx + 1.0, cy), Drawing.PointF(cx - 3.5, cy + 4.5)])
+                                finally:
+                                    cpen.Dispose()
+                                    tb2.Dispose()
+                                    tb1.Dispose()
+                                y += row_h
+                        else:
+                            sec = state_box["section"] or {}
+                            y = pad_v
+                            is_hdr_hov = state_box["hovered_idx"] == -100
+                            if is_hdr_hov:
+                                rpath = _build_rounded_rect_path(6, y + 2, max(10, w - 13), header_h - 4, 8)
+                                hbrush = Drawing.SolidBrush(hover_color)
+                                try:
+                                    g.FillPath(hbrush, rpath)
+                                finally:
+                                    hbrush.Dispose()
+                                    rpath.Dispose()
+
+                            # Seta "<" vetorial + titulo da secao
+                            bpen2 = Drawing.Pen(text_primary, 1.8)
+                            bpen2.StartCap = Drawing2D.LineCap.Round
+                            bpen2.EndCap = Drawing2D.LineCap.Round
+                            tb_hdr = Drawing.SolidBrush(text_primary)
+                            dpen = Drawing.Pen(divider_color, 1.0)
+                            try:
+                                cy = y + header_h / 2.0
+                                g.DrawLines(bpen2, [Drawing.PointF(21.0, cy - 4.5), Drawing.PointF(16.0, cy), Drawing.PointF(21.0, cy + 4.5)])
+                                g.DrawString(str(sec.get("label", "")), font_title, tb_hdr, Drawing.RectangleF(32.0, float(y), float(w - 44), float(header_h)), sf_left)
+                                g.DrawLine(dpen, 10, y + header_h, w - 10, y + header_h)
+                            finally:
+                                dpen.Dispose()
+                                tb_hdr.Dispose()
+                                bpen2.Dispose()
+
+                            items_list = sec.get("items") or []
+                            start = max(0, int(state_box["scroll_offset"]))
+                            vis = items_list[start : start + max_visible_items]
+                            y = pad_v + header_h + 1
+                            for local_i, entry in enumerate(vis):
+                                real_i = start + local_i
+                                is_hov = state_box["hovered_idx"] == real_i
+                                is_sel = bool(entry.get("selected", False))
+                                if is_sel or is_hov:
+                                    fill_c = Drawing.Color.FromArgb(64, 41, 126) if (is_sel and is_hov) else (selected_color if is_sel else hover_color)
+                                    rpath = _build_rounded_rect_path(6, y + 2, max(10, w - 13), row_h - 4, 8)
+                                    fbrush = Drawing.SolidBrush(fill_c)
+                                    try:
+                                        g.FillPath(fbrush, rpath)
+                                        if is_sel:
+                                            spen = Drawing.Pen(sel_border_color, 1.0)
+                                            try:
+                                                g.DrawPath(spen, rpath)
+                                            finally:
+                                                spen.Dispose()
+                                    finally:
+                                        fbrush.Dispose()
+                                        rpath.Dispose()
+
+                                if is_sel:
+                                    cy = y + row_h / 2.0
+                                    ckpen = Drawing.Pen(check_color, 2.2)
+                                    ckpen.StartCap = Drawing2D.LineCap.Round
+                                    ckpen.EndCap = Drawing2D.LineCap.Round
+                                    ckpen.LineJoin = Drawing2D.LineJoin.Round
+                                    try:
+                                        g.DrawLines(ckpen, [Drawing.PointF(16.0, cy + 0.5), Drawing.PointF(20.0, cy + 4.2), Drawing.PointF(26.5, cy - 3.8)])
+                                    finally:
+                                        ckpen.Dispose()
+
+                                lbl = str(entry.get("label", ""))
+                                tb = Drawing.SolidBrush(text_primary if (is_sel or is_hov) else text_secondary)
+                                try:
+                                    g.DrawString(lbl, font_title if is_sel else font_regular, tb, Drawing.RectangleF(36.0, float(y), float(w - 48), float(row_h)), sf_left)
+                                finally:
+                                    tb.Dispose()
+                                y += row_h
+                    finally:
+                        sf_left.Dispose()
+                        sf_right.Dispose()
+
+                def _hit_test(my: int) -> int:
+                    for idx, y0, y1 in _row_rects():
+                        if y0 <= my < y1:
+                            return idx
+                    return -1
+
+                def _on_mouse_move(_s: Any, e: Any) -> None:
+                    hit = _hit_test(int(getattr(e, "Y", -1)))
+                    if hit != state_box["hovered_idx"]:
+                        state_box["hovered_idx"] = hit
+                        form.Cursor = WinForms.Cursors.Hand if hit != -1 else WinForms.Cursors.Default
+                        form.Invalidate()
+
+                def _on_mouse_leave(_s: Any, _e: Any) -> None:
+                    if state_box["hovered_idx"] != -1:
+                        state_box["hovered_idx"] = -1
+                        form.Invalidate()
+
+                def _on_mouse_down(_s: Any, e: Any) -> None:
+                    if getattr(e, "Button", None) != WinForms.MouseButtons.Left:
+                        return
+                    hit = _hit_test(int(getattr(e, "Y", -1)))
+                    if hit == -1:
+                        return
+                    if state_box["view"] == "main":
+                        if 0 <= hit < len(sections):
+                            state_box["view"] = "sub"
+                            state_box["section"] = sections[hit]
+                            state_box["hovered_idx"] = -1
+                            state_box["scroll_offset"] = 0
+                            _position_and_resize()
+                            form.Invalidate()
+                    else:
+                        if hit == -100:
+                            state_box["view"] = "main"
+                            state_box["section"] = None
+                            state_box["hovered_idx"] = -1
+                            state_box["scroll_offset"] = 0
+                            _position_and_resize()
+                            form.Invalidate()
+                            return
+                        sec = state_box["section"] or {}
+                        items_list = sec.get("items") or []
+                        if 0 <= hit < len(items_list):
+                            chosen = items_list[hit]
+                            sec_key = str(sec.get("key") or "")
+                            val = chosen.get("value")
+                            _close_overlay()
+                            if on_select is not None:
+                                try:
+                                    on_select(sec_key, val)
+                                except Exception as exc:
+                                    logger.debug("Aviso ao aplicar selecao do menu de configuracoes: %s", exc)
+
+                def _on_mouse_wheel(_s: Any, e: Any) -> None:
+                    if state_box["view"] != "sub":
+                        return
+                    sec = state_box["section"] or {}
+                    total = len(sec.get("items") or [])
+                    max_off = max(0, total - max_visible_items)
+                    if max_off <= 0:
+                        return
+                    delta = int(getattr(e, "Delta", 0))
+                    step = -1 if delta > 0 else 1
+                    nxt = max(0, min(max_off, int(state_box["scroll_offset"]) + step))
+                    if nxt != state_box["scroll_offset"]:
+                        state_box["scroll_offset"] = nxt
+                        form.Invalidate()
+
+                def _on_key_down(_s: Any, e: Any) -> None:
+                    if getattr(e, "KeyCode", None) == WinForms.Keys.Escape:
+                        if state_box["view"] == "sub":
+                            state_box["view"] = "main"
+                            state_box["section"] = None
+                            state_box["hovered_idx"] = -1
+                            _position_and_resize()
+                            form.Invalidate()
+                        else:
+                            _close_overlay()
+
+                def _on_deactivate(_s: Any, _e: Any) -> None:
+                    _close_overlay()
+
+                def _on_form_closed(_s: Any, _e: Any) -> None:
+                    _fire_closed_once()
+
+                form.Paint += _on_paint
+                form.MouseMove += _on_mouse_move
+                form.MouseLeave += _on_mouse_leave
+                form.MouseDown += _on_mouse_down
+                form.MouseWheel += _on_mouse_wheel
+                form.KeyDown += _on_key_down
+                form.Deactivate += _on_deactivate
+                form.FormClosed += _on_form_closed
+
+                _position_and_resize()
+                with self._lock:
+                    self._active_settings_form = form
+                    self._popup_open = True
+                    self._active_popup_kind = norm_kind
+                    self._last_closed_popup_kind = None
+                    self._last_closed_popup_ts = 0.0
+                form.Show()
+                form.Activate()
+                try:
+                    handle = getattr(form, "Handle", None)
+                    if handle is not None:
+                        apply_popup_rounded_chrome(int(handle.ToInt64()), form, radius=12)
+                except Exception:
+                    pass
+            except Exception as exc:
+                self.record_popup_closed(norm_kind)
+                logger.warning("Aviso ao exibir menu nativo translucido do player: %s", exc)
+
+        return self._run_on_owner_thread(_open_settings_overlay)
+
     def close_native_popup_menu(self) -> None:
         with self._lock:
             menu = self._active_popup_menu
+            settings_form = self._active_settings_form
             cur_kind = self._active_popup_kind
             self._active_popup_menu = None
+            self._active_settings_form = None
             self._popup_open = False
             self._active_popup_kind = None
             if cur_kind:
                 self._last_closed_popup_kind = cur_kind
                 self._last_closed_popup_ts = time.monotonic()
-        if menu is None:
+        if menu is None and settings_form is None:
             return
 
         def _close() -> None:
-            try:
-                menu.Close()
-                menu.Dispose()
-            except Exception:
-                pass
+            if menu is not None:
+                try:
+                    menu.Close()
+                    menu.Dispose()
+                except Exception:
+                    pass
+            if settings_form is not None:
+                try:
+                    settings_form.Close()
+                    settings_form.Dispose()
+                except Exception:
+                    pass
 
         self._run_on_owner_thread(_close)
 
