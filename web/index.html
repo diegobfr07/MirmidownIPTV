@@ -133,9 +133,14 @@
         <!-- View do Player Hibrido (libmpv nativo sobre #video-viewport) -->
         <section id="view-player" class="view player-view">
           <div id="player-header" class="player-header">
-            <button id="player-back-btn" type="button" class="btn btn-secondary">
+            <button
+              id="player-back-btn"
+              type="button"
+              class="player-icon-btn player-back-btn"
+              title="Voltar (Esc)"
+              aria-label="Voltar"
+            >
               <span class="btn-ico" data-icon="back"></span>
-              <span>Voltar</span>
             </button>
             <div class="player-title-wrap">
               <h2 id="player-title" class="player-title">Nenhuma mídia</h2>
@@ -143,13 +148,15 @@
               <span id="player-resolution-badge" class="badge-resolution hidden" aria-label="Resolução do vídeo"></span>
             </div>
             <div class="player-header-actions">
-              <button id="player-fav-btn" type="button" class="btn btn-secondary hidden">
+              <button
+                id="player-fav-btn"
+                type="button"
+                class="player-icon-btn player-fav-btn hidden"
+                title="Adicionar aos favoritos"
+                aria-label="Favoritar"
+                aria-pressed="false"
+              >
                 <span class="btn-ico" data-icon="star_outline"></span>
-                <span>Favoritar</span>
-              </button>
-              <button id="player-fs-btn" type="button" class="btn btn-secondary">
-                <span class="btn-ico" data-icon="fullscreen"></span>
-                <span>Tela cheia</span>
               </button>
             </div>
           </div>
@@ -189,16 +196,6 @@
           <div id="player-controls" class="player-controls">
             <div class="player-seek-row player-progress-row">
               <span id="player-elapsed" class="time-lbl">00:00</span>
-              <button
-                id="btn-back-to-live"
-                type="button"
-                class="live-edge-pill is-live-now hidden"
-                title="Transmissão ao vivo"
-                aria-label="Ao vivo"
-              >
-                <span class="live-edge-dot" aria-hidden="true"></span>
-                <span class="live-edge-text">Ao vivo</span>
-              </button>
               <input id="player-seek-slider" type="range" min="0" max="1000" value="0" class="range-slider seek-slider" />
               <span id="player-duration" class="time-lbl">00:00</span>
               <span id="player-ts-buf" class="ts-buf-lbl hidden">Buffer: 00:00</span>
@@ -206,34 +203,72 @@
 
             <div class="player-btn-row">
               <div class="player-left-controls">
-                <button id="player-play-pause-btn" type="button" class="btn btn-primary">
-                  <span class="btn-ico" data-icon="pause"></span>
-                  <span>Pausar</span>
-                </button>
-                <button id="player-seek-back-btn" type="button" class="btn btn-secondary btn-sm btn-seek-step" title="Retroceder 10 segundos (Seta esquerda)">
+                <button
+                  id="player-seek-back-btn"
+                  type="button"
+                  class="player-icon-btn btn-seek-step"
+                  title="Retroceder 10 segundos (Seta esquerda)"
+                  aria-label="Retroceder 10 segundos"
+                >
                   <span class="btn-ico" data-icon="rewind_10"></span>
-                  <span>-10s</span>
                 </button>
-                <button id="player-seek-fwd-btn" type="button" class="btn btn-secondary btn-sm btn-seek-step" title="Avançar 10 segundos (Seta direita)">
+                <button
+                  id="player-play-pause-btn"
+                  type="button"
+                  class="player-play-btn"
+                  title="Pausar (Espaço)"
+                  aria-label="Pausar"
+                >
+                  <span class="btn-ico" data-icon="pause"></span>
+                </button>
+                <button
+                  id="player-seek-fwd-btn"
+                  type="button"
+                  class="player-icon-btn btn-seek-step"
+                  title="Avançar 10 segundos (Seta direita)"
+                  aria-label="Avançar 10 segundos"
+                >
                   <span class="btn-ico" data-icon="forward_10"></span>
-                  <span>+10s</span>
                 </button>
-                <button id="player-stop-btn" type="button" class="btn btn-secondary">
-                  <span class="btn-ico" data-icon="stop"></span>
-                  <span>Parar</span>
+                <button
+                  id="btn-back-to-live"
+                  type="button"
+                  class="live-edge-pill is-live-now hidden"
+                  title="Transmissão ao vivo"
+                  aria-label="Ao vivo"
+                >
+                  <span class="live-edge-dot" aria-hidden="true"></span>
+                  <span class="live-edge-text">Ao vivo</span>
                 </button>
-                <button id="player-mute-btn" type="button" class="btn btn-secondary btn-icon" title="Silenciar / Ativar som">
-                  <span class="btn-ico" data-icon="volume_on"></span>
-                </button>
-                <input id="player-volume-slider" type="range" min="0" max="100" value="80" class="range-slider volume-slider" />
               </div>
 
               <div class="player-right-controls">
+                <div class="player-volume-group">
+                  <button
+                    id="player-mute-btn"
+                    type="button"
+                    class="player-icon-btn"
+                    title="Silenciar / Ativar som (M)"
+                    aria-label="Silenciar ou ativar som"
+                  >
+                    <span class="btn-ico" data-icon="volume_on"></span>
+                  </button>
+                  <input
+                    id="player-volume-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="80"
+                    class="range-slider volume-slider"
+                    aria-label="Volume"
+                  />
+                </div>
+
                 <div class="player-settings-wrap" id="player-settings-wrap">
                   <button
                     id="player-settings-btn"
                     type="button"
-                    class="btn btn-secondary btn-icon player-gear-btn"
+                    class="player-icon-btn player-gear-btn"
                     title="Configurações do player (Legenda, Áudio e Proporção)"
                     aria-label="Configurações do player"
                     aria-haspopup="menu"
@@ -252,6 +287,16 @@
                     <div id="player-settings-sub" class="player-settings-panel hidden"></div>
                   </div>
                 </div>
+
+                <button
+                  id="player-fs-btn"
+                  type="button"
+                  class="player-icon-btn player-fs-btn"
+                  title="Tela cheia (F)"
+                  aria-label="Tela cheia"
+                >
+                  <span class="btn-ico" data-icon="fullscreen"></span>
+                </button>
               </div>
             </div>
           </div>

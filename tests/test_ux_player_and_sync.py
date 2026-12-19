@@ -412,7 +412,7 @@ def test_home_live_hero_clean_continue_watching_and_play_pause_responsiveness() 
     # 2. Botao Pausar/Reproduzir com largura fixa e sem reescrita redundante de innerHTML no polling
     assert "#player-play-pause-btn," in css
     assert "#player-toggle-btn {" in css
-    assert "min-width: 128px;" in css
+    assert "min-width: 40px;" in css
     assert "const PAUSE_GUARD_MS = 400;" in player_js
     assert "function renderPlayPauseButton(paused, force = false)" in player_js
     assert "if (!force && state.renderedPausedState === isPaused) return;" in player_js

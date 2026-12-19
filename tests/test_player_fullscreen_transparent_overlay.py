@@ -404,6 +404,290 @@ def test_fullscreen_css_and_real_edge_headless_transparent_video_and_floating_hu
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def test_minimalist_jellyfin_youtube_player_hud_layout_and_static_controls_in_edge_headless() -> None:
+    """Valida em Edge headless real o redesign minimalista e estático das barras superior e inferior do player."""
+    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    theme_css = (PROJECT_ROOT / "web" / "styles" / "theme.css").read_text(encoding="utf-8")
+    comp_css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
+    icons_js = (PROJECT_ROOT / "web" / "js" / "icons.js").read_text(encoding="utf-8")
+    player_js = (PROJECT_ROOT / "web" / "js" / "player.js").read_text(encoding="utf-8")
+
+    # 1) Contratos estruturais HTML: sem botão Parar, sem textos -10s/+10s/Voltar/Favoritar/Tela cheia nos ícones puros
+    assert 'id="player-stop-btn"' not in html
+    header_html = html[html.index('id="player-header"') : html.index('id="player-status-bar"')]
+    controls_html = html[html.index('id="player-controls"') : html.index("</section>", html.index('id="player-controls"'))]
+    assert 'id="player-fs-btn"' not in header_html
+    assert 'id="player-fs-btn"' in controls_html
+    assert 'id="player-fav-btn"' in header_html
+    assert ">Voltar<" not in header_html
+    assert ">Favoritar<" not in header_html
+    assert ">-10s<" not in controls_html
+    assert ">+10s<" not in controls_html
+    assert ">Parar<" not in controls_html
+
+    # Zero emojis Unicode nos arquivos alterados
+    emoji_re = re.compile(r"[\U0001F1E0-\U0001FAFF\u2600-\u27BF]")
+    assert emoji_re.search(html) is None
+    assert emoji_re.search(comp_css) is None
+    assert emoji_re.search(player_js) is None
+
+    edge_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    edge_bin = next((p for p in edge_candidates if p.exists()), None)
+    assert edge_bin is not None, "Microsoft Edge não encontrado para verificação headless real."
+
+    inlined = re.sub(r'<link\s+rel="stylesheet"[^>]*>', "", html)
+    inlined = inlined.replace("/assets/logo_mirmidown.png", (PROJECT_ROOT / "assets" / "logo_mirmidown.png").as_uri())
+    inlined = inlined.replace("</head>", f"<style>{theme_css}\n{comp_css}</style></head>")
+    inlined = re.sub(r'<script\s+src="[^"]+"></script>', "", inlined)
+
+    probe = (
+        "<script>"
+        + """
+      window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
+    """
+        + icons_js
+        + "</script><script>"
+        + """
+      let liveMode = false;
+      let pausedState = false;
+      let favState = false;
+      window.MirmidownApp = {
+        activatePlayerView() {
+          document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+          document.getElementById("view-player")?.classList.add("active");
+        },
+        showToast() {},
+        syncFavoriteAcrossDOM() {},
+        navigate() {},
+      };
+      window.MirmidownApi = {
+        set_video_viewport: async () => ({ ok: true }),
+        set_fullscreen_hud_insets: async () => ({ ok: true }),
+        toggle_fullscreen: async () => ({ ok: true, fullscreen: false }),
+        toggle_pause: async () => { pausedState = !pausedState; return { ok: true, paused: pausedState }; },
+        toggle_favorite: async () => { favState = !favState; return { ok: true, is_favorite: favState }; },
+        set_volume: async () => ({ ok: true }),
+        toggle_mute: async () => ({ ok: true, muted: false }),
+        play_item: async (id) => ({
+          ok: true,
+          is_live: liveMode,
+          item: { id, title: liveMode ? "CNN Brasil HD" : "Interstellar", media_type: liveMode ? "live" : "movie", is_favorite: favState },
+        }),
+        stop_playback: async () => ({ ok: true }),
+        open_native_player_menu: async () => ({ ok: true, native: false, opened: false, toggled_closed: false, use_html_overlay: true }),
+        close_native_player_menu: async () => ({ ok: true, closed: true }),
+        get_player_menu_options: async () => ({ tracks: [], aspect: "auto" }),
+        get_player_state: async () => ({
+          state: "playing",
+          core_idle: false,
+          is_live: liveMode,
+          media_kind: liveMode ? "live" : "vod",
+          seekable: true,
+          timeshift_enabled: true,
+          timeshift_start: 0,
+          timeshift_end: 120,
+          position: liveMode ? 120 : 45,
+          duration: liveMode ? 0 : 7200,
+          paused: pausedState,
+          muted: false,
+          volume: 80,
+          fullscreen: false,
+          transparent_overlay: true,
+          video_width: 1920,
+          video_height: 1080,
+          video_resolution: "1080p",
+          tracks: [],
+          aspect: "auto",
+          native_popup_open: false,
+          active_menu_kind: null,
+        }),
+      };
+    """
+        + "</script><script>"
+        + player_js
+        + "</script><script>"
+        + """
+      function rectOf(id) {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) };
+      }
+      function iconStyle(id) {
+        const el = document.getElementById(id);
+        const cs = getComputedStyle(el);
+        return {
+          text: (el.textContent || "").trim(),
+          bg: cs.backgroundColor,
+          bgImage: cs.backgroundImage,
+          borderWidth: cs.borderTopWidth,
+          hasSvg: Boolean(el.querySelector("svg")),
+          width: Math.round(el.getBoundingClientRect().width),
+          height: Math.round(el.getBoundingClientRect().height),
+        };
+      }
+
+      window.addEventListener("load", async () => {
+        try {
+          window.MirmidownIcons.hydrate(document);
+          const splash = document.getElementById("boot-splash");
+          if (splash) splash.style.display = "none";
+          window.MirmidownPlayer.init();
+
+          // 1) VOD mode
+          liveMode = false;
+          await window.MirmidownPlayer.openItem(1, "movies");
+          await new Promise((r) => setTimeout(r, 320));
+
+          const vodLivePillHidden = document.getElementById("btn-back-to-live").classList.contains("hidden");
+          const playPlaying = iconStyle("player-play-pause-btn");
+          // Toggle pause -> ícone muda de pause para play, sem texto
+          document.getElementById("player-play-pause-btn").click();
+          await new Promise((r) => setTimeout(r, 60));
+          const playPaused = iconStyle("player-play-pause-btn");
+          const playPausedHasClass = document.getElementById("player-play-pause-btn").classList.contains("is-paused");
+          // Favoritar -> ícone estrela preenchida, sem texto
+          document.getElementById("player-fav-btn").click();
+          await new Promise((r) => setTimeout(r, 60));
+          const favActive = iconStyle("player-fav-btn");
+          const favHasClass = document.getElementById("player-fav-btn").classList.contains("is-favorited");
+
+          const secondaryIcons = {
+            back: iconStyle("player-back-btn"),
+            fav: favActive,
+            seekBack: iconStyle("player-seek-back-btn"),
+            seekFwd: iconStyle("player-seek-fwd-btn"),
+            mute: iconStyle("player-mute-btn"),
+            gear: iconStyle("player-settings-btn"),
+            fs: iconStyle("player-fs-btn"),
+          };
+
+          // 2) Live mode -> pílula Ao vivo visível e à direita de >>
+          liveMode = true;
+          pausedState = false;
+          await window.MirmidownPlayer.openItem(2, "live");
+          await new Promise((r) => setTimeout(r, 320));
+          const livePillHidden = document.getElementById("btn-back-to-live").classList.contains("hidden");
+          const livePillIsNow = document.getElementById("btn-back-to-live").classList.contains("is-live-now");
+
+          const rects = {
+            back: rectOf("player-back-btn"),
+            title: rectOf("player-title"),
+            resBadge: rectOf("player-resolution-badge"),
+            fav: rectOf("player-fav-btn"),
+            seekBack: rectOf("player-seek-back-btn"),
+            playPause: rectOf("player-play-pause-btn"),
+            seekFwd: rectOf("player-seek-fwd-btn"),
+            livePill: rectOf("btn-back-to-live"),
+            mute: rectOf("player-mute-btn"),
+            volSlider: rectOf("player-volume-slider"),
+            gear: rectOf("player-settings-btn"),
+            fs: rectOf("player-fs-btn"),
+          };
+
+          await window.MirmidownPlayer.closePlayer(false);
+
+          const out = document.createElement("pre");
+          out.id = "HUD_REDESIGN_RESULT";
+          out.textContent = JSON.stringify({
+            hasStopBtn: Boolean(document.getElementById("player-stop-btn")),
+            vodLivePillHidden,
+            livePillHidden,
+            livePillIsNow,
+            playPlaying,
+            playPaused,
+            playPausedHasClass,
+            favHasClass,
+            secondaryIcons,
+            rects,
+          });
+          document.body.appendChild(out);
+        } catch (err) {
+          const out = document.createElement("pre");
+          out.id = "HUD_REDESIGN_ERROR";
+          out.textContent = String(err && err.stack ? err.stack : err);
+          document.body.appendChild(out);
+        }
+      });
+    """
+        + "</script>"
+    )
+    inlined = inlined.replace("</body>", probe + "</body>")
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mirmidown_hud_redesign_"))
+    try:
+        p = tmp_dir / "hud_probe.html"
+        p.write_text(inlined, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                str(edge_bin),
+                "--headless",
+                "--disable-gpu",
+                "--no-sandbox",
+                f"--user-data-dir={tmp_dir / 'edge_p'}",
+                "--window-size=1360,820",
+                "--virtual-time-budget=5000",
+                "--dump-dom",
+                p.as_uri(),
+            ],
+            capture_output=True,
+            timeout=30,
+        )
+        dom = proc.stdout.decode("utf-8", errors="replace")
+        stderr_txt = proc.stderr.decode("utf-8", errors="replace")
+        err_m = re.search(r'<pre id="HUD_REDESIGN_ERROR">(.*?)</pre>', dom, re.S)
+        assert not err_m, f"JS error in HUD redesign probe: {err_m.group(1)}"
+        m = re.search(r'<pre id="HUD_REDESIGN_RESULT">(.*?)</pre>', dom, re.S)
+        assert m, f"HUD_REDESIGN_RESULT not found.\nDOM tail:\n{dom[-800:]}\nSTDERR:\n{stderr_txt[-500:]}"
+        data = json.loads(m.group(1))
+
+        # Sem botão Parar
+        assert data["hasStopBtn"] is False
+
+        # Ao vivo oculto em VOD e visível (vermelho) em Live
+        assert data["vodLivePillHidden"] is True
+        assert data["livePillHidden"] is False
+        assert data["livePillIsNow"] is True
+
+        # Todos os ícones secundários: SVG puro, zero texto, fundo transparente e sem borda
+        for name, info in data["secondaryIcons"].items():
+            assert info["hasSvg"] is True, f"Ícone {name} sem SVG"
+            assert info["text"] == "", f"Ícone {name} não deveria ter texto: {info['text']!r}"
+            assert info["bg"] == "rgba(0, 0, 0, 0)", f"Ícone {name} com fundo sólido: {info['bg']!r}"
+            assert info["borderWidth"] == "0px", f"Ícone {name} com borda visível: {info['borderWidth']!r}"
+        assert data["favHasClass"] is True
+
+        # Play/Pause central: destaque roxo preenchido, ícone puro dinâmico (pause -> play)
+        assert data["playPlaying"]["text"] == ""
+        assert data["playPlaying"]["hasSvg"] is True
+        assert "linear-gradient" in data["playPlaying"]["bgImage"]
+        assert data["playPaused"]["text"] == ""
+        assert data["playPausedHasClass"] is True
+
+        # Ordem horizontal exata na barra superior: ← < Título < Badge resolução < Estrela Favoritar
+        r = data["rects"]
+        assert r["back"]["right"] <= r["title"]["left"] + 2
+        assert r["title"]["right"] <= r["resBadge"]["left"] + 2
+        assert r["resBadge"]["right"] < r["fav"]["left"]
+
+        # Ordem horizontal exata no grupo esquerdo inferior: << < Play/Pause < >> < Ao vivo
+        assert r["seekBack"]["right"] <= r["playPause"]["left"] + 2
+        assert r["playPause"]["right"] <= r["seekFwd"]["left"] + 2
+        assert r["seekFwd"]["right"] <= r["livePill"]["left"] + 2
+
+        # Ordem horizontal exata no grupo direito inferior (estático): Alto-falante < Volume fixo visível < Engrenagem < Tela cheia
+        assert r["livePill"]["right"] < r["mute"]["left"]
+        assert r["volSlider"]["width"] >= 70, f"Slider de volume deve ficar sempre visível e estático: {r['volSlider']}"
+        assert r["mute"]["right"] <= r["volSlider"]["left"] + 2
+        assert r["volSlider"]["right"] <= r["gear"]["left"] + 2
+        assert r["gear"]["right"] <= r["fs"]["left"] + 2
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def test_win32_host_and_bridge_toggle_fullscreen_preserve_transparent_overlay_and_no_region_clip(tmp_path: Path) -> None:
     """Garante que toggle_fullscreen e Resize em modo WebView2 transparente preservam Z-order, transparência, bounds e Region=None."""
     host = NativeMpvHost()

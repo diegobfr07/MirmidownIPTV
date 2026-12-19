@@ -27,14 +27,15 @@ def test_youtube_live_pill_html_css_js_contracts_and_shielding() -> None:
     css = (root / "web" / "styles" / "components.css").read_text(encoding="utf-8")
     player_js = (root / "web" / "js" / "player.js").read_text(encoding="utf-8")
 
-    # 1. Botao fixo unico estilo YouTube no lado esquerdo da timeline (sem botao dinamico a direita)
+    # 1. Botao fixo unico estilo YouTube no grupo esquerdo de transporte (sem botao dinamico a direita)
     assert 'id="btn-back-to-live"' in html
     assert "player-live-edge-btn" not in html
     assert "Voltar ao Ao Vivo" not in html
     assert "live-edge-pill" in html
     assert "live-edge-dot" in html
     assert ">Ao vivo<" in html
-    assert html.index('id="btn-back-to-live"') < html.index('id="player-seek-slider"')
+    assert html.index('id="player-seek-fwd-btn"') < html.index('id="btn-back-to-live"')
+    assert html.index('id="btn-back-to-live"') < html.index('class="player-right-controls"')
     assert 'class="player-seek-row player-progress-row"' in html
 
     # 2. Dimensoes fixas e estados .is-live-now (vermelho) vs .is-behind-live (escuro/cinza) no CSS

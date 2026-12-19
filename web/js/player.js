@@ -739,12 +739,18 @@
     if (!els.favBtn) return;
     if (!state.currentItem || !state.currentItem.id) {
       els.favBtn.classList.add("hidden");
+      els.favBtn.classList.remove("is-favorited");
+      els.favBtn.setAttribute("aria-pressed", "false");
       return;
     }
     els.favBtn.classList.remove("hidden");
     const isFav = Boolean(state.currentItem.is_favorite);
-    els.favBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isFav ? "star_filled" : "star_outline")}</span><span>${isFav ? "Favoritado" : "Favoritar"}</span>`;
-    els.favBtn.title = isFav ? "Remover dos favoritos" : "Adicionar aos favoritos";
+    els.favBtn.classList.toggle("is-favorited", isFav);
+    els.favBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isFav ? "star_filled" : "star_outline")}</span>`;
+    const label = isFav ? "Remover dos favoritos" : "Adicionar aos favoritos";
+    els.favBtn.title = label;
+    els.favBtn.setAttribute("aria-label", label);
+    els.favBtn.setAttribute("aria-pressed", isFav ? "true" : "false");
   }
 
   function updateFullscreenUI(isFs) {
@@ -756,7 +762,10 @@
       els.view.classList.toggle("is-fullscreen", state.isFullscreen);
     }
     if (els.fsBtn) {
-      els.fsBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(state.isFullscreen ? "exit_fullscreen" : "fullscreen")}</span><span>${state.isFullscreen ? "Sair da tela cheia" : "Tela cheia"}</span>`;
+      const label = state.isFullscreen ? "Sair da tela cheia" : "Tela cheia";
+      els.fsBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(state.isFullscreen ? "exit_fullscreen" : "fullscreen")}</span>`;
+      els.fsBtn.title = `${label} (F)`;
+      els.fsBtn.setAttribute("aria-label", label);
     }
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -1037,13 +1046,27 @@
     }
   }
 
+  function setVolumeSliderVisual(vol) {
+    if (!els.volumeSlider) return;
+    const pct = Math.max(0, Math.min(100, Number(vol) || 0));
+    if (els.volumeSlider.style && typeof els.volumeSlider.style.setProperty === "function") {
+      els.volumeSlider.style.setProperty("--vol-pct", `${pct}%`);
+    } else if (els.volumeSlider.style) {
+      els.volumeSlider.style["--vol-pct"] = `${pct}%`;
+    }
+  }
+
   function renderPlayPauseButton(paused, force = false) {
     if (!els.playPauseBtn) return;
     const isPaused = Boolean(paused);
     // Evita reescrever innerHTML a cada polling de 250ms (impede cancelamento de clique entre mousedown e mouseup)
     if (!force && state.renderedPausedState === isPaused) return;
     state.renderedPausedState = isPaused;
-    els.playPauseBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isPaused ? "play" : "pause")}</span><span>${isPaused ? "Reproduzir" : "Pausar"}</span>`;
+    const label = isPaused ? "Reproduzir" : "Pausar";
+    els.playPauseBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isPaused ? "play" : "pause")}</span>`;
+    els.playPauseBtn.title = `${label} (Espaço)`;
+    els.playPauseBtn.setAttribute("aria-label", label);
+    els.playPauseBtn.classList.toggle("is-paused", isPaused);
   }
 
   function renderMuteButton(muted, force = false) {
@@ -1051,7 +1074,10 @@
     const isMuted = Boolean(muted);
     if (!force && state.renderedMutedState === isMuted) return;
     state.renderedMutedState = isMuted;
+    const label = isMuted ? "Ativar som" : "Silenciar";
     els.muteBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isMuted ? "volume_muted" : "volume_on")}</span>`;
+    els.muteBtn.title = `${label} (M)`;
+    els.muteBtn.setAttribute("aria-label", label);
   }
 
   async function togglePlayPauseOptimistic() {
@@ -1347,7 +1373,9 @@
       renderPlayPauseButton(state.isPaused);
       renderMuteButton(state.isMuted);
       if (document.activeElement !== els.volumeSlider && typeof st.volume === "number") {
-        els.volumeSlider.value = String(Math.max(0, Math.min(100, Math.round(st.volume))));
+        const volVal = Math.max(0, Math.min(100, Math.round(st.volume)));
+        els.volumeSlider.value = String(volVal);
+        setVolumeSliderVisual(state.isMuted ? 0 : volVal);
       }
 
       // Live / Timeshift vs VOD seek bar (com janela de protecao pos-seek sem saltos visuais)
@@ -1571,7 +1599,9 @@
     }
 
     els.backBtn.addEventListener("click", () => closePlayer(true));
-    els.stopBtn.addEventListener("click", () => closePlayer(true));
+    if (els.stopBtn) {
+      els.stopBtn.addEventListener("click", () => closePlayer(true));
+    }
 
     if (els.nextEpPlayBtn) {
       els.nextEpPlayBtn.addEventListener("click", (e) => {
@@ -1620,10 +1650,15 @@
       pollPlayerState();
     });
 
-    els.volumeSlider.addEventListener("input", () => {
-      window.MirmidownApi.set_volume(Number(els.volumeSlider.value)).catch(() => {});
-      showControls();
-    });
+    if (els.volumeSlider) {
+      setVolumeSliderVisual(els.volumeSlider.value);
+      els.volumeSlider.addEventListener("input", () => {
+        const vol = Number(els.volumeSlider.value);
+        setVolumeSliderVisual(vol);
+        window.MirmidownApi.set_volume(vol).catch(() => {});
+        showControls();
+      });
+    }
 
     const beginSeekDrag = () => {
       if (!isSeekInteractive()) return;
