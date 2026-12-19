@@ -3755,7 +3755,7 @@
     const resultHtml = lastRes
       ? `
         <div id="booster-result-banner" class="booster-result-banner">
-          <span><strong>Booster concluído:</strong> ${fmtMb(lastRes.freed_mb)} liberado(s) · ${fmtInt(lastRes.closed_count)} processo(s) encerrado(s) · ${fmtInt(lastRes.thumbs_removed || 0)} miniatura(s) limpa(s)${lastRes.priority_boosted ? " · Prioridade elevada" : ""}.</span>
+          <span><strong>Booster concluído:</strong> ${fmtMb(lastRes.freed_mb)} liberado(s) · ${fmtInt(lastRes.closed_count)} processo(s) encerrado(s)${lastRes.priority_boosted ? " · Prioridade elevada" : ""}.</span>
         </div>`
       : `<div id="booster-result-banner" class="booster-result-banner hidden"></div>`;
 
@@ -3889,7 +3889,7 @@
         const banner = view.querySelector("#booster-result-banner");
         if (banner && res) {
           banner.classList.remove("hidden");
-          banner.innerHTML = `<span><strong>Booster concluído:</strong> ${fmtMb(res.freed_mb)} liberado(s) · ${fmtInt(res.closed_count)} processo(s) encerrado(s) · ${fmtInt(res.thumbs_removed || 0)} miniatura(s) limpa(s)${res.priority_boosted ? " · Prioridade elevada" : ""}.</span>`;
+          banner.innerHTML = `<span><strong>Booster concluído:</strong> ${fmtMb(res.freed_mb)} liberado(s) · ${fmtInt(res.closed_count)} processo(s) encerrado(s)${res.priority_boosted ? " · Prioridade elevada" : ""}.</span>`;
         }
         showToast(`Booster concluído: ${fmtMb(res?.freed_mb || 0)} liberado(s).`, "success");
         await refreshBoosterScan();
@@ -4101,6 +4101,9 @@
             </button>
           </div>
         </div>
+        <p class="settings-thumbs-hint" id="pref-clear-thumbs-hint">
+          Aviso: limpar o cache de miniaturas remove as capas salvas localmente e pode deixar a próxima abertura ou navegação temporariamente mais lenta enquanto as imagens são recarregadas.
+        </p>
       </div>
 
       <section id="settings-downloads-card" class="surface-card settings-downloads-card" aria-label="Downloads VOD (Simultâneos e Velocidade)">
@@ -4137,6 +4140,20 @@
             </div>
             <span class="text-muted dl-ctrl-hint">Soma global entre todos os downloads ativos. Em Ilimitado, nenhum limitador é aplicado.</span>
           </div>
+        </div>
+      </section>
+
+      <section id="settings-factory-reset-card" class="surface-card settings-danger-card" aria-label="Restauração de fábrica">
+        <div class="settings-danger-row">
+          <div class="settings-danger-copy">
+            <h3 class="section-title" style="margin:0 0 4px;">Restauração de fábrica</h3>
+            <p class="text-muted dl-ctrl-hint" style="margin:0;">
+              Remove todas as listas IPTV, catálogo, favoritos, histórico, fila de downloads, cache de miniaturas e restaura as preferências para os padrões originais.
+            </p>
+          </div>
+          <button type="button" class="btn-danger-subtle" id="btn-factory-reset">
+            Restaurar padrões de fábrica
+          </button>
         </div>
       </section>
     `;
@@ -4181,9 +4198,129 @@
       }
     });
 
-    view.querySelector("#pref-clear-thumbs")?.addEventListener("click", async () => {
-      const res = await window.MirmidownApi.clear_image_cache();
-      showToast(`Cache limpo (${res?.removed || 0} arquivo(s)).`, "success");
+    view.querySelector("#pref-clear-thumbs")?.addEventListener("click", () => {
+      const root = openModal(
+        "Limpar cache de miniaturas?",
+        `<p style="margin:0;line-height:1.5;color:var(--text-secondary);">
+          Limpar o cache remove todas as capas e logos salvos localmente. A próxima abertura ou navegação pelas abas pode ficar <strong>temporariamente mais lenta</strong> enquanto as miniaturas são recarregadas.
+        </p>`,
+        `
+          <button type="button" class="btn btn-secondary" id="modal-cancel-clear-thumbs">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="modal-confirm-clear-thumbs">Limpar cache</button>
+        `
+      );
+      root?.querySelector("#modal-cancel-clear-thumbs")?.addEventListener("click", closeModal);
+      root?.querySelector("#modal-confirm-clear-thumbs")?.addEventListener("click", async () => {
+        const confirmBtn = root.querySelector("#modal-confirm-clear-thumbs");
+        if (confirmBtn) confirmBtn.disabled = true;
+        try {
+          const res = await window.MirmidownApi.clear_image_cache();
+          closeModal();
+          showToast(`Cache limpo (${res?.removed || 0} arquivo(s)).`, "success");
+        } catch (err) {
+          if (confirmBtn) confirmBtn.disabled = false;
+          showToast(`Erro ao limpar cache: ${err?.message || err}`, "error");
+        }
+      });
+    });
+
+    view.querySelector("#btn-factory-reset")?.addEventListener("click", () => {
+      const root = openModal(
+        "Confirmar restauração de fábrica",
+        `<p style="margin:0 0 10px;line-height:1.5;color:var(--text-secondary);">
+          Esta ação não pode ser desfeita e voltará o Mirmidown IPTV ao estado inicial de primeira execução:
+        </p>
+        <ul style="margin:0;padding-left:18px;line-height:1.6;color:var(--text-muted);font-size:13px;">
+          <li>Todas as listas/fontes IPTV e o catálogo carregado serão apagados.</li>
+          <li>Favoritos, histórico de reprodução e registros de downloads serão limpos.</li>
+          <li>O cache de miniaturas e todas as preferências personalizadas voltarão ao padrão.</li>
+        </ul>`,
+        `
+          <button type="button" class="btn btn-secondary" id="modal-cancel-factory-reset">Cancelar</button>
+          <button type="button" class="btn btn-danger" id="modal-confirm-factory-reset">Restaurar tudo</button>
+        `
+      );
+      root?.querySelector("#modal-cancel-factory-reset")?.addEventListener("click", closeModal);
+      root?.querySelector("#modal-confirm-factory-reset")?.addEventListener("click", async () => {
+        const confirmBtn = root.querySelector("#modal-confirm-factory-reset");
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = "Restaurando...";
+        }
+        try {
+          const res = await window.MirmidownApi.factory_reset();
+          if (res && res.ok === false) {
+            if (confirmBtn) {
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = "Restaurar tudo";
+            }
+            showToast(res.message || "Falha ao restaurar padrões de fábrica.", "error");
+            return;
+          }
+
+          stopViewTimers();
+          if (appState.syncPollTimer) {
+            clearInterval(appState.syncPollTimer);
+            appState.syncPollTimer = null;
+          }
+          if (appState.batchPollTimer) {
+            clearInterval(appState.batchPollTimer);
+            appState.batchPollTimer = null;
+          }
+          if (appState.analysisPollTimer) {
+            clearInterval(appState.analysisPollTimer);
+            appState.analysisPollTimer = null;
+          }
+
+          appState.revision = Number(res?.revision || (appState.revision + 1));
+          appState.sources = [];
+          appState.activeSource = null;
+          appState.preloadedBundle = null;
+          appState.sidebarCatalogCounts = { sourceId: null, revision: 0, live: 0, movie: 0, series: 0 };
+          appState.myListCache = null;
+          appState.myListSearchQuery = "";
+          appState.downloadsDataCache = null;
+          appState.downloadsSearchQuery = "";
+          appState.sourcesQuery = "";
+          appState.sourcesFilter = "all";
+          appState.sourcesExpanded = false;
+          appState.sourceSyncFeedback = {};
+          appState.syncingSourceId = null;
+          appState.downloadSettings = { max_concurrent: 0, speed_limit_mbs: 0 };
+          appState.boosterLastResult = null;
+          appState.loadedRevision = {
+            home: 0,
+            live: 0,
+            movies: 0,
+            series: 0,
+            my_list: 0,
+            downloads: 0,
+            lists: 0,
+            booster: 0,
+            settings: 0,
+          };
+          ["live", "movies", "series"].forEach((k) => {
+            appState.catalog[k].category = "Todas";
+            appState.catalog[k].search = "";
+            appState.catalog[k].categories = [];
+            appState.catalog[k].items = [];
+            appState.catalog[k].offset = 0;
+            appState.catalog[k].hasMore = false;
+            appState.catalog[k].loadingMore = false;
+          });
+
+          renderSourceControls();
+          closeModal();
+          await navigate("home", { forceHistoryRefresh: true });
+          showToast("Aplicativo restaurado para os padrões de fábrica.", "success");
+        } catch (err) {
+          if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = "Restaurar tudo";
+          }
+          showToast(`Erro na restauração: ${err?.message || err}`, "error");
+        }
+      });
     });
 
     view.querySelector("#pref-save-btn")?.addEventListener("click", async () => {

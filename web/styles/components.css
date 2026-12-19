@@ -4451,6 +4451,55 @@ input[type="number"]::-webkit-outer-spin-button {
   color: #FCA5A5;
 }
 
+.settings-thumbs-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.settings-danger-card {
+  margin-top: 16px;
+  border: none;
+  background: rgba(239, 68, 68, 0.055);
+}
+
+.settings-danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.settings-danger-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.btn-danger-subtle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  background: rgba(239, 68, 68, 0.10);
+  color: #FCA5A5;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-danger-subtle:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.62);
+  color: #FEE2E2;
+}
+
 @media (max-width: 860px) {
   .booster-dns-grid {
     grid-template-columns: 1fr;

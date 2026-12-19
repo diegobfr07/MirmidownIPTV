@@ -190,9 +190,7 @@ class ApiBridge:
             media_service._media_repo,
             source_manager,
         )
-        self._booster_service = BoosterService(
-            clear_thumb_cache_cb=self.clear_image_cache,
-        )
+        self._booster_service = BoosterService()
         self._thumb_cache = ThumbCacheService(
             cache_dir=paths.data_dir / "thumbs_cache",
             media_repo=media_service._media_repo,
@@ -1850,6 +1848,110 @@ class ApiBridge:
     def clear_image_cache(self) -> dict[str, Any]:
         removed = self._image_cache.clear_cache()
         return {"ok": True, "removed": removed}
+
+    def factory_reset(self) -> dict[str, Any]:
+        """Restauracao completa de fabrica: para midia/downloads, limpa banco/caches e restaura padroes."""
+        # 1. Para reproducao ativa, tela cheia e popups nativos
+        try:
+            self.stop_playback()
+        except Exception:
+            pass
+
+        # 2. Cancela triagem em lote e pausa analisador de playlists em segundo plano
+        self._batch_cancel_event.set()
+        try:
+            self._playlist_analyzer.pause()
+        except Exception:
+            pass
+
+        # 3. Limpa fila assincrona de historico/volume pendentes
+        with self._persist_cond:
+            self._pending_history.clear()
+            self._pending_volume_value = None
+
+        # 4. Cancela e remove todos os registros de downloads ativos/na fila/historico
+        for task in list(self._download_service.list_tasks()):
+            if task.id is not None:
+                try:
+                    self._download_service.cancel_download(int(task.id), remove_record=True)
+                except Exception:
+                    pass
+
+        # 5. Remove fontes IPTV e credenciais associadas
+        try:
+            existing_ids = [int(s.id) for s in self._source_manager.list_sources() if s.id is not None]
+            if existing_ids:
+                self._source_manager.delete_sources(existing_ids)
+        except Exception:
+            pass
+
+        # 6. Limpa todas as tabelas de dados do usuario no SQLite
+        db = self._media_service._library_repo._db
+        with db.transaction() as conn:
+            for tbl in (
+                "favorites",
+                "playback_history",
+                "epg_programs",
+                "media_items",
+                "sources",
+                "downloads",
+                "media_metadata_cache",
+                "app_settings",
+            ):
+                conn.execute(f"DELETE FROM {tbl}")
+
+        # 7. Restaura configuracoes padrao (compativel com instalacao e modo portatil)
+        default_dl_dir = self._paths.default_downloads_dir
+        self._download_service.set_downloads_dir(default_dl_dir)
+        self._download_service.set_max_concurrent(0, persist=True)
+        self._download_service.set_speed_limit_mbs(0, persist=True)
+        self.save_settings({
+            "hwdec": "auto-safe",
+            "default_aspect_ratio": "auto",
+            "reconnect_max_attempts": 3,
+            "cache_secs": DEFAULT_BUFFER_SECS,
+            "timeshift_enabled": True,
+            "timeshift_max_disk_mb": DEFAULT_TIMESHIFT_MAX_DISK_MB,
+            "timeshift_max_minutes": 120,
+            "downloads_dir": str(default_dl_dir),
+        })
+        self._media_service.set_setting("volume", "80")
+
+        # 8. Limpa caches de miniaturas (RAM + disco) e cache de timeshift
+        try:
+            self._image_cache.clear_cache()
+        except Exception:
+            pass
+        for cache_dir in (self._paths.data_dir / "thumbs_cache", self._paths.timeshift_cache_dir):
+            if cache_dir.exists():
+                for child in list(cache_dir.rglob("*")):
+                    if child.is_file():
+                        try:
+                            child.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+        # 9. Reseta estado em memoria da ApiBridge e incrementa revisao
+        with self._lock:
+            self._preloaded_bundle = None
+            self._pending_sync_source_id = None
+            self._sync_state = {
+                "running": False,
+                "source_id": None,
+                "source_name": "",
+                "ok": None,
+                "message": "",
+                "item_count": 0,
+            }
+        self._bump_revision()
+
+        return {
+            "ok": True,
+            "revision": self._catalog_revision,
+            "settings": self.get_settings(),
+            "download_settings": self._download_service.get_download_settings(),
+            "message": "Restauração de fábrica concluída.",
+        }
 
     # --- Player libmpv + Viewport Nativo ---
 

@@ -76,8 +76,7 @@ def test_allowlist_and_list_disjointness() -> None:
 
 
 def test_scan_and_boost_mocked_with_vpn_separation() -> None:
-    clear_cb = MagicMock(return_value={"removed": 14})
-    svc = BoosterService(clear_thumb_cache_cb=clear_cb)
+    svc = BoosterService()
 
     fake_procs = [
         ProcessSnapshot(pid=4, name="System", rss_bytes=1 * 1024 * 1024),
@@ -112,16 +111,15 @@ def test_scan_and_boost_mocked_with_vpn_separation() -> None:
     assert scan_default["vpn_detected_count"] == 1
     assert scan_default["vpn_processes"][0]["name"] == "iTopVPN.exe"
 
-    # 2. run_boost(include_vpns=False): nao encerra VPN nem criticos
+    # 2. run_boost(include_vpns=False): nao encerra VPN nem criticos e NAO limpa miniaturas
     res = svc.run_boost(include_vpns=False)
     assert res["ok"] is True
     assert {n for _pid, n in terminated} == {"WebCompanion.exe", "DriverBooster.exe"}
     assert res["closed_count"] == 2
     assert res["freed_mb"] == 400.0
     assert res["trimmed_count"] == 2
-    assert res["thumbs_removed"] == 14
+    assert "thumbs_removed" not in res
     assert res["priority_boosted"] is True
-    assert clear_cb.call_count == 1
     assert "iTopVPN.exe" in trimmed_arg  # nao foi encerrado
 
     # 3. Scan e boost com include_vpns=True incluem iTopVPN.exe
@@ -239,12 +237,14 @@ def test_api_bridge_exposes_booster_methods(tmp_path: Path) -> None:
     try:
         bridge._booster_service.scan = MagicMock(return_value={"ok": True, "detected_count": 1})  # type: ignore[method-assign]
         bridge._booster_service.run_boost = MagicMock(return_value={"ok": True, "freed_mb": 120.0})  # type: ignore[method-assign]
+        bridge.clear_image_cache = MagicMock(return_value={"ok": True, "removed": 99})  # type: ignore[method-assign]
         bridge._booster_service.get_dns_status = MagicMock(return_value={"ok": True, "active_preset": "auto"})  # type: ignore[method-assign]
         bridge._booster_service.benchmark_dns = MagicMock(return_value={"ok": True, "fastest_preset": "cloudflare"})  # type: ignore[method-assign]
         bridge._booster_service.apply_dns = MagicMock(return_value={"ok": True, "preset": "cloudflare"})  # type: ignore[method-assign]
 
         assert bridge.booster_scan(True) == {"ok": True, "detected_count": 1}
         assert bridge.booster_activate(False) == {"ok": True, "freed_mb": 120.0}
+        assert bridge.clear_image_cache.call_count == 0
         assert bridge.booster_get_dns_status() == {"ok": True, "active_preset": "auto"}
         assert bridge.booster_benchmark_dns() == {"ok": True, "fastest_preset": "cloudflare"}
         assert bridge.booster_apply_dns("cloudflare") == {"ok": True, "preset": "cloudflare"}
@@ -320,7 +320,6 @@ def test_booster_tab_and_interactions_in_edge() -> None:
             ok: true,
             freed_mb: includeVpns ? 420 : 280,
             closed_count: includeVpns ? 2 : 1,
-            thumbs_removed: 12,
             priority_boosted: true,
           };
         },
@@ -483,6 +482,7 @@ def test_booster_tab_and_interactions_in_edge() -> None:
         assert data["gLatText"] == "24 ms"
         assert "420 MB liberado(s)" in data["resultText"]
         assert "2 processo(s) encerrado(s)" in data["resultText"]
+        assert "miniatura" not in data["resultText"].lower()
         assert "cancelada" in data["dnsCancelMsg"]
         assert "Google aplicado" in data["dnsGoogleMsg"]
         assert data["googleCardActive"] is True

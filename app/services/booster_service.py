@@ -21,7 +21,7 @@ import struct
 import subprocess
 import sys
 import time
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger("mirmidown.booster")
 
@@ -479,12 +479,7 @@ def _encode_ps_command(script: str) -> str:
 class BoosterService:
     """Servico seguro de otimizacao de RAM, bloatwares, VPNs opcionais e DNS IPTV."""
 
-    def __init__(
-        self,
-        *,
-        clear_thumb_cache_cb: Callable[[], dict[str, Any]] | None = None,
-    ) -> None:
-        self._clear_thumb_cache_cb = clear_thumb_cache_cb
+    def __init__(self) -> None:
         self._priority_boosted = False
 
     # -----------------------------------------------------------------
@@ -820,14 +815,6 @@ class BoosterService:
         remaining = [p for p in processes if int(p.pid) not in closed_pids]
         trimmed_count = self._trim_working_sets(remaining)
 
-        thumbs_removed = 0
-        if self._clear_thumb_cache_cb is not None:
-            try:
-                res = self._clear_thumb_cache_cb() or {}
-                thumbs_removed = int(res.get("removed", 0) or 0)
-            except Exception as exc:
-                logger.warning("Falha ao limpar cache de miniaturas no Booster: %s", exc)
-
         priority_ok = self._set_current_process_priority_above_normal()
         if priority_ok:
             self._priority_boosted = True
@@ -845,7 +832,6 @@ class BoosterService:
             "closed_processes": closed_items,
             "failed_count": failed_count,
             "trimmed_count": trimmed_count,
-            "thumbs_removed": thumbs_removed,
             "priority_boosted": bool(priority_ok or self._priority_boosted),
             "include_vpns": bool(include_vpns),
             "vpn_detected_count": len(vpns),
