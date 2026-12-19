@@ -64,6 +64,7 @@
     lastDoubleClickSeq: 0,
     lastWindowResizeSeq: 0,
     nativePopupOpen: false,
+    transparentOverlay: false,
     controlsHidden: false,
     lastViewportSig: "",
     manualStopRequested: false,
@@ -388,7 +389,8 @@
     const btn =
       triggerEl ||
       (normKind === "settings" ? els.settingsBtn : document.querySelector(`.dropup-trigger[data-dropup="${domKey}"]`));
-    if (btn && window.MirmidownApi && typeof window.MirmidownApi.open_native_player_menu === "function") {
+    const skipNativeForHtmlOverlay = normKind === "settings" && state.transparentOverlay && Boolean(els.settingsPopover);
+    if (!skipNativeForHtmlOverlay && btn && window.MirmidownApi && typeof window.MirmidownApi.open_native_player_menu === "function") {
       const rect = btn.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       const sx = (window.screenX || 0) + rect.right;
@@ -406,6 +408,9 @@
         // Se o usuario ja clicou novamente durante a chamada assincrona, descarta resposta obsoleta
         if (state.uiOpenKind !== normKind) {
           return;
+        }
+        if (res && res.use_html_overlay) {
+          state.transparentOverlay = true;
         }
         if (res && res.toggled_closed) {
           state.uiOpenKind = null;
@@ -1247,6 +1252,9 @@
 
       const wasNativePopupOpen = state.nativePopupOpen;
       state.nativePopupOpen = Boolean(st.native_popup_open);
+      if (typeof st.transparent_overlay === "boolean") {
+        state.transparentOverlay = st.transparent_overlay;
+      }
       const serverKind = st.active_menu_kind ? normalizeSelectorKind(st.active_menu_kind) : null;
       const withinUiGuard = performance.now() - state.lastUiToggleAt < POPUP_POLL_GUARD_MS;
 
@@ -1440,6 +1448,8 @@
     state.nextEpLookupInFlight = false;
     cancelNextEpisodeCountdown();
     state.active = true;
+    document.documentElement?.classList?.add("player-active");
+    document.body?.classList?.add("player-active");
 
     els.title.textContent = title || "Reproduzindo";
     if (els.liveBadge) els.liveBadge.classList.add("hidden");
@@ -1522,6 +1532,8 @@
     state.manualStopRequested = true;
     cancelNextEpisodeCountdown();
     state.active = false;
+    document.documentElement?.classList?.remove("player-active");
+    document.body?.classList?.remove("player-active");
     exitManualLiveTimeshift();
     updateResolutionBadge("", 0, 0);
     stopPolling();
@@ -1549,6 +1561,14 @@
       }
       showControls();
     });
+
+    if (els.viewport) {
+      els.viewport.addEventListener("dblclick", async (e) => {
+        e.preventDefault();
+        const res = await window.MirmidownApi.toggle_fullscreen();
+        if (res && res.ok) updateFullscreenUI(res.fullscreen);
+      });
+    }
 
     els.backBtn.addEventListener("click", () => closePlayer(true));
     els.stopBtn.addEventListener("click", () => closePlayer(true));

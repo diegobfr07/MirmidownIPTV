@@ -1,44 +1,44 @@
-/* Identidade Visual Mirmidown IPTV 3.0 — Obsidian Studio (Limpo, Profissional e Sutil) */
+/* Identidade Visual Mirmidown IPTV 3.0 — Roxo & Preto Obsidiana (Visual 2.0 restaurado + Player YouTube transparente) */
 
 :root {
-  --bg-canvas: #09090D;
-  --bg-sidebar: rgba(14, 14, 21, 0.94);
-  --bg-surface: #111118;
-  --bg-glass: rgba(20, 20, 30, 0.78);
-  --bg-glass-strong: rgba(17, 17, 26, 0.92);
-  --bg-elevated: #1A1A26;
-  --bg-hover: rgba(139, 92, 246, 0.12);
+  --bg-canvas: #07050A;
+  --bg-sidebar: rgba(11, 7, 18, 0.86);
+  --bg-surface: #120C1C;
+  --bg-glass: rgba(18, 12, 28, 0.74);
+  --bg-glass-strong: rgba(18, 12, 28, 0.90);
+  --bg-elevated: #1B1229;
+  --bg-hover: rgba(124, 58, 237, 0.18);
 
-  --border-subtle: 1px solid rgba(255, 255, 255, 0.08);
-  --border-hover: 1px solid rgba(255, 255, 255, 0.16);
-  --border-bright: 1px solid rgba(139, 92, 246, 0.52);
+  --border-subtle: 1px solid rgba(168, 85, 247, 0.28);
+  --border-hover: 1px solid rgba(192, 132, 252, 0.45);
+  --border-bright: 1px solid #A855F7;
   --border-lilac: 1px solid #C084FC;
 
   --purple-deep: #5B21B6;
   --purple: #7C3AED;
-  --purple-bright: #8B5CF6;
-  --lilac: #A78BFA;
+  --purple-bright: #A855F7;
+  --lilac: #C084FC;
   --lilac-light: #E9D5FF;
-  --grad-primary: linear-gradient(135deg, #6D28D9 0%, #7C3AED 55%, #8B5CF6 100%);
-  --grad-primary-hover: linear-gradient(135deg, #7C3AED 0%, #8B5CF6 55%, #A78BFA 100%);
+  --grad-primary: linear-gradient(90deg, #5B21B6 0%, #7C3AED 55%, #A855F7 100%);
+  --grad-primary-hover: linear-gradient(90deg, #6D28D9 0%, #8B5CF6 55%, #C084FC 100%);
 
   --success: #15803D;
   --success-light: #4ADE80;
   --danger: #B91C1C;
   --danger-light: #F87171;
-  --pending: #252236;
+  --pending: #2D1F42;
 
-  --text-primary: #F6F5FA;
-  --text-secondary: #B4B0C8;
-  --text-muted: #7F7B94;
+  --text-primary: #FAF8FF;
+  --text-secondary: #C4B5D9;
+  --text-muted: #8B7CA3;
 
-  --radius-panel: 14px;
-  --radius-control: 10px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
   --radius-badge: 6px;
 
-  --blur-glass: blur(16px);
-  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.36);
-  --shadow-glow: 0 2px 12px rgba(124, 58, 237, 0.18);
+  --blur-glass: blur(18px);
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 24px rgba(124, 58, 237, 0.28);
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --font-sans: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
@@ -57,9 +57,20 @@ html, body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+}
+
+/* Modo Player YouTube: WebView2 transparente sobre o libmpv D3D11 (zero faixas pretas) */
+html.player-active,
+body.player-active {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+body.player-active .ambient-bg {
+  display: none !important;
 }
 
 input, textarea {
@@ -70,7 +81,7 @@ input, textarea {
   display: none !important;
 }
 
-/* Fundo obsidiana limpo com iluminacao estatica ultra-sutil (zero animacao infinita) */
+/* Fundo obsidiana roxo/violeta elegante e estatico (zero repaints infinitos) */
 .ambient-bg {
   position: fixed;
   inset: 0;
@@ -78,15 +89,15 @@ input, textarea {
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(900px 460px at 18% -8%, rgba(124, 58, 237, 0.12) 0%, transparent 70%),
-    radial-gradient(640px 420px at 92% 8%, rgba(91, 33, 182, 0.07) 0%, transparent 68%),
+    radial-gradient(620px 520px at 8% 95%, rgba(124, 58, 237, 0.28) 0%, rgba(91, 33, 182, 0.08) 54%, transparent 74%),
+    radial-gradient(560px 460px at 94% 4%, rgba(168, 85, 247, 0.22) 0%, rgba(109, 40, 217, 0.06) 56%, transparent 76%),
     var(--bg-canvas);
 }
 
-/* Scrollbars discretas e precisas */
+/* Scrollbars elegantes */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -94,10 +105,10 @@ input, textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.32);
+  border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(167, 139, 250, 0.45);
+  background: var(--purple-bright);
 }

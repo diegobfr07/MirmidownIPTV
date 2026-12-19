@@ -2239,6 +2239,21 @@ class ApiBridge:
             self.notify_pointer_move_from_video()
 
         if clean_kind == "settings":
+            if self._mpv_host.is_transparent_overlay_active:
+                with self._lock:
+                    self._active_menu_kind = None
+                return {
+                    "ok": True,
+                    "native": False,
+                    "opened": False,
+                    "closed": False,
+                    "toggled_closed": False,
+                    "use_html_overlay": True,
+                    "active_kind": None,
+                    "kind": clean_kind,
+                    "items": items,
+                    "sections": sections,
+                }
             shown = self._mpv_host.show_native_settings_menu(
                 sections,
                 kind=clean_kind,
@@ -2322,6 +2337,7 @@ class ApiBridge:
                 "window_resize_seq": win_resize_seq,
                 "native_popup_open": popup_open,
                 "active_menu_kind": active_menu_kind,
+                "transparent_overlay": bool(self._mpv_host.is_transparent_overlay_active),
             }
         snap = self._engine.get_cached_state()
         snap["is_live"] = self._current_is_live
@@ -2333,6 +2349,7 @@ class ApiBridge:
         snap["window_resize_seq"] = win_resize_seq
         snap["native_popup_open"] = popup_open
         snap["active_menu_kind"] = active_menu_kind
+        snap["transparent_overlay"] = bool(self._mpv_host.is_transparent_overlay_active)
         return snap
 
     def get_playback_state(self) -> dict[str, Any]:

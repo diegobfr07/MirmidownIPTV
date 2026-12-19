@@ -910,3 +910,202 @@ window.MirmidownPlayer.init();
     stderr = proc.stderr.decode("utf-8", errors="replace")
     assert proc.returncode == 0, f"Review fixes Node test failed:\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
     assert "V3_REVIEW_FIXES_OK" in stdout
+
+
+def test_v3_transparent_webview_overlay_full_bleed_player_and_v2_sidebar_restoration(tmp_path: Path) -> None:
+    import json
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+
+    # 1) Backend: quando host esta em modo WebView2 transparente, open_native_player_menu("settings") delega para HTML 60fps (zero GDI+)
+    host = _FakeSettingsNativeHost()
+    host._transparent_webview_mode = True
+    db, bridge = _make_bridge(tmp_path, host=host)
+    try:
+        assert host.is_transparent_overlay_active is True
+        st = bridge.get_player_state()
+        assert st["transparent_overlay"] is True
+
+        r = bridge.open_native_player_menu("settings", 1200, 700, 1140, 680, 1.0, 1180)
+        assert r["ok"] is True
+        assert r["native"] is False
+        assert r["use_html_overlay"] is True
+        assert len(host.settings_open_calls) == 0  # Zero WinForms GDI+ piscando!
+        assert [s["key"] for s in r["sections"]] == ["subtitle", "audio", "aspect"]
+    finally:
+        bridge.shutdown()
+        db.close()
+
+    # 2) Contratos de codigo: win32_host configura DefaultBackgroundColor = Transparent + panel.SendToBack()
+    win32_src = (PROJECT_ROOT / "app" / "desktop" / "win32_host.py").read_text(encoding="utf-8")
+    assert "DefaultBackgroundColor" in win32_src
+    assert "SendToBack()" in win32_src
+    assert "is_transparent_overlay_active" in win32_src
+
+    # 3) Teste real em Microsoft Edge headless:
+    #    - Player em modo janela: #video-viewport ocupa 100% da altura/largura de #view-player (0px de faixas pretas!)
+    #    - #player-header e #player-controls flutuam sobrepostos (position: absolute)
+    #    - Sidebar em 1360x820: logo grande restaurada + 9 abas + card FONTE ATIVA cabem sem corte + destaque roxo vivo no ativo
+    edge_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    edge_bin = next((p for p in edge_candidates if p.exists()), None)
+    if edge_bin is None:
+        return
+
+    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    theme_css = (PROJECT_ROOT / "web" / "styles" / "theme.css").read_text(encoding="utf-8")
+    comp_css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
+    icons_js = (PROJECT_ROOT / "web" / "js" / "icons.js").read_text(encoding="utf-8")
+
+    inlined = re.sub(r'<link\s+rel="stylesheet"[^>]*>', "", html)
+    inlined = inlined.replace("/assets/logo_mirmidown.png", (PROJECT_ROOT / "assets" / "logo_mirmidown.png").as_uri())
+    inlined = inlined.replace("</head>", f"<style>{theme_css}\n{comp_css}</style></head>")
+    inlined = re.sub(r'<script\s+src="[^"]+"></script>', "", inlined)
+
+    probe = """
+    <script>""" + icons_js + """</script>
+    <script>
+      window.addEventListener("load", () => {
+        window.MirmidownIcons.hydrate(document);
+        const splash = document.getElementById("boot-splash");
+        if (splash) splash.style.display = "none";
+
+        // A) Verifica sidebar 2.0 restaurada em 1360x820 com o logo PNG real carregado
+        const logoEl = document.querySelector(".sidebar-logo");
+        const logoStyle = getComputedStyle(logoEl);
+        const logoRect = logoEl.getBoundingClientRect();
+        const activeNavStyle = getComputedStyle(document.querySelector(".nav-btn.active"));
+        const sb = document.getElementById("sidebar").getBoundingClientRect();
+        const card = document.getElementById("active-source-card").getBoundingClientRect();
+        const navBtns = Array.from(document.querySelectorAll(".sidebar-nav .nav-btn"));
+        const lastNav = navBtns[navBtns.length - 1].getBoundingClientRect();
+
+        // B) Ativa player em modo janela (sem fullscreen) e verifica 0px de faixas pretas
+        document.documentElement.classList.add("player-active");
+        document.body.classList.add("player-active");
+        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+        const viewPlayer = document.getElementById("view-player");
+        viewPlayer.classList.add("active");
+
+        const vpViewRect = viewPlayer.getBoundingClientRect();
+        const vpVideoRect = document.getElementById("video-viewport").getBoundingClientRect();
+        const headerPos = getComputedStyle(document.getElementById("player-header")).position;
+        const controlsPos = getComputedStyle(document.getElementById("player-controls")).position;
+        const bodyBg = getComputedStyle(document.body).backgroundColor;
+        const ambientDisp = getComputedStyle(document.querySelector(".ambient-bg")).display;
+
+        const out = document.createElement("pre");
+        out.id = "YOUTUBE_OVERLAY_RESULT";
+        out.textContent = JSON.stringify({
+          logoMaxHeight: parseFloat(logoStyle.maxHeight) || 0,
+          logoRenderedHeight: Math.round(logoRect.height),
+          activeNavBgImage: activeNavStyle.backgroundImage,
+          navCount: navBtns.length,
+          lastNavBottom: Math.round(lastNav.bottom),
+          cardTop: Math.round(card.top),
+          cardBottom: Math.round(card.bottom),
+          sidebarBottom: Math.round(sb.bottom),
+          vpTopDelta: Math.abs(Math.round(vpVideoRect.top - vpViewRect.top)),
+          vpBottomDelta: Math.abs(Math.round(vpVideoRect.bottom - vpViewRect.bottom)),
+          vpHeightDelta: Math.abs(Math.round(vpVideoRect.height - vpViewRect.height)),
+          headerPos,
+          controlsPos,
+          bodyBg,
+          ambientDisp,
+        });
+        document.body.appendChild(out);
+      });
+    </script>
+    """
+    inlined = inlined.replace("</body>", probe + "</body>")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mirmidown_yt_overlay_"))
+    try:
+        p = tmp_dir / "yt_probe.html"
+        p.write_text(inlined, encoding="utf-8")
+        proc = subprocess.run(
+            [str(edge_bin), "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp_dir / 'edge_p'}", "--window-size=1360,820", "--virtual-time-budget=2000", "--dump-dom", p.as_uri()],
+            capture_output=True,
+            timeout=25,
+        )
+        dom = proc.stdout.decode("utf-8", errors="replace")
+        m = re.search(r'<pre id="YOUTUBE_OVERLAY_RESULT">(.*?)</pre>', dom, re.S)
+        assert m, "YOUTUBE_OVERLAY_RESULT not found"
+        data = json.loads(m.group(1))
+        # Full-bleed YouTube: 0px de faixas pretas em cima ou embaixo!
+        assert data["vpTopDelta"] == 0, f"Faixa preta superior detectada: {data}"
+        assert data["vpBottomDelta"] == 0, f"Faixa preta inferior detectada: {data}"
+        assert data["vpHeightDelta"] == 0, f"Video nao ocupa 100% da altura do player: {data}"
+        assert data["headerPos"] == "absolute"
+        assert data["controlsPos"] == "absolute"
+        assert data["bodyBg"] == "rgba(0, 0, 0, 0)"
+        assert data["ambientDisp"] == "none"
+        # Identidade 2.0 restaurada na sidebar com o logo real carregado
+        assert data["logoMaxHeight"] >= 140, f"Logo da sidebar ainda pequena: {data}"
+        assert data["logoRenderedHeight"] >= 135, f"Logo real renderizado pequeno: {data}"
+        assert "linear-gradient" in data["activeNavBgImage"], f"Destaque roxo vivo ausente no item ativo: {data}"
+        assert data["navCount"] == 9
+        assert data["lastNavBottom"] <= data["cardTop"] + 1, f"Abas sobrepondo Fonte Ativa em 1360x820: {data}"
+        assert data["cardBottom"] <= data["sidebarBottom"] + 1, f"Fonte Ativa cortado em 1360x820: {data}"
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_v3_win32_host_transparent_mode_hud_insets_and_zorder() -> None:
+    from app.desktop.win32_host import NativeMpvHost
+
+    class _FakePanel:
+        def __init__(self) -> None:
+            self.IsDisposed = False
+            self.Visible = False
+            self.Region = None
+            self.bounds = None
+            self.calls: list[str] = []
+
+        def SetBounds(self, x: int, y: int, w: int, h: int) -> None:
+            self.bounds = (x, y, w, h)
+            self.calls.append("SetBounds")
+
+        def SendToBack(self) -> None:
+            self.calls.append("SendToBack")
+
+        def BringToFront(self) -> None:
+            self.calls.append("BringToFront")
+
+    class _FakeWebView:
+        def __init__(self) -> None:
+            self.IsDisposed = False
+            self.calls: list[str] = []
+
+        def BringToFront(self) -> None:
+            self.calls.append("BringToFront")
+
+    class _FakeForm:
+        InvokeRequired = False
+        IsDisposed = False
+
+    host = NativeMpvHost()
+    panel = _FakePanel()
+    webview = _FakeWebView()
+    host._native_form = _FakeForm()
+    host._panel = panel
+    host._webview = webview
+    host._transparent_webview_mode = True
+
+    # set_viewport deve enviar o painel libmpv para tras e manter o WebView2 na frente (sem recorte de Region)
+    host.set_viewport(236, 0, 1124, 820, visible=True)
+    assert host.is_transparent_overlay_active is True
+    assert panel.Visible is True
+    assert panel.bounds == (236, 0, 1124, 820)
+    assert "SendToBack" in panel.calls
+    assert "BringToFront" not in panel.calls
+    assert "BringToFront" in webview.calls
+    assert panel.Region is None
+
+    # Em modo transparente, set_hud_overlay_insets registra os insets mas NAO recorta panel.Region (HUD flutua translucido)
+    host.set_hud_overlay_insets(64, 112)
+    assert host.hud_overlay_insets == (64, 112)
+    assert panel.Region is None

@@ -288,6 +288,8 @@ class NativeMpvHost:
     ) -> None:
         self._window: Any = None
         self._native_form: Any = None
+        self._webview: Any = None
+        self._transparent_webview_mode: bool = False
         self._panel: Any = None
         self._hwnd: int | None = None
         self._visible = False
@@ -322,6 +324,31 @@ class NativeMpvHost:
     @property
     def is_visible(self) -> bool:
         return self._visible
+
+    @property
+    def is_transparent_overlay_active(self) -> bool:
+        return self._transparent_webview_mode
+
+    @staticmethod
+    def _resolve_webview_control(native_form: Any) -> Any:
+        """Localiza o controle Microsoft.Web.WebView2.WinForms.WebView2 na Form do pywebview."""
+        if native_form is None:
+            return None
+        direct = getattr(native_form, "webview", None)
+        if direct is not None and hasattr(direct, "DefaultBackgroundColor"):
+            return direct
+        browser = getattr(native_form, "browser", None)
+        if browser is not None:
+            bwv = getattr(browser, "webview", None)
+            if bwv is not None and hasattr(bwv, "DefaultBackgroundColor"):
+                return bwv
+        try:
+            for ctrl in native_form.Controls:
+                if hasattr(ctrl, "DefaultBackgroundColor") and "WebView2" in type(ctrl).__name__:
+                    return ctrl
+        except Exception:
+            pass
+        return None
 
     @property
     def effective_bounds(self) -> tuple[int, int, int, int]:
@@ -403,7 +430,12 @@ class NativeMpvHost:
                             with self._lock:
                                 self._base_bounds = (ix, iy, clamped_w, clamped_h)
                                 self._last_applied = (ix, iy, clamped_w, clamped_h, True)
-                panel.BringToFront()
+                if self._transparent_webview_mode:
+                    panel.SendToBack()
+                    if self._webview is not None and not getattr(self._webview, "IsDisposed", False):
+                        self._webview.BringToFront()
+                else:
+                    panel.BringToFront()
             except Exception as exc:
                 logger.debug("Aviso ao sincronizar painel libmpv apos resize da Form: %s", exc)
 
@@ -540,7 +572,22 @@ class NativeMpvHost:
                 panel.DoubleClick += _handle_double_click
 
                 native_form.Controls.Add(panel)
-                panel.BringToFront()
+                webview_ctrl = self._resolve_webview_control(native_form)
+                if webview_ctrl is not None and not getattr(webview_ctrl, "IsDisposed", False):
+                    try:
+                        webview_ctrl.DefaultBackgroundColor = Drawing.Color.Transparent
+                        self._webview = webview_ctrl
+                        self._transparent_webview_mode = True
+                        panel.SendToBack()
+                        webview_ctrl.BringToFront()
+                        logger.info("Modo WebView2 transparente sobre libmpv ativado (HUD e menu 100% HTML 60fps)")
+                    except Exception as exc:
+                        self._transparent_webview_mode = False
+                        panel.BringToFront()
+                        logger.warning("Fallback para painel libmpv em primeiro plano: %s", exc)
+                else:
+                    self._transparent_webview_mode = False
+                    panel.BringToFront()
                 hwnd_val = int(panel.Handle.ToInt64())
                 self._panel = panel
                 self._hwnd = hwnd_val
@@ -625,6 +672,8 @@ class NativeMpvHost:
 
         if self._panel is None or self._native_form is None or not visible:
             return
+        if self._transparent_webview_mode:
+            return
 
         def _apply_region() -> None:
             panel = self._panel
@@ -649,10 +698,18 @@ class NativeMpvHost:
             try:
                 if visible:
                     panel.SetBounds(int(ix), int(iy), int(iw), int(ih))
-                    self._apply_panel_region_unlocked(panel, int(iw), int(ih), itop, ibottom)
-                    if not panel.Visible:
-                        panel.Visible = True
-                    panel.BringToFront()
+                    if self._transparent_webview_mode:
+                        self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
+                        if not panel.Visible:
+                            panel.Visible = True
+                        panel.SendToBack()
+                        if self._webview is not None and not getattr(self._webview, "IsDisposed", False):
+                            self._webview.BringToFront()
+                    else:
+                        self._apply_panel_region_unlocked(panel, int(iw), int(ih), itop, ibottom)
+                        if not panel.Visible:
+                            panel.Visible = True
+                        panel.BringToFront()
                 else:
                     self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
                     if panel.Visible:
