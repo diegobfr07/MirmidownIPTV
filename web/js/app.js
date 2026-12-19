@@ -274,14 +274,20 @@
 
   function updateActiveSourceSidebarBadge() {
     const active = resolveActiveSourceForSidebar();
+    const card = document.getElementById("active-source-card");
     const pill = document.getElementById("asc-status-pill");
     const statusTxt = document.getElementById("asc-status-text");
     if (!pill || !statusTxt) return;
 
+    const applyStatus = (cls, label, title) => {
+      pill.className = cls;
+      pill.title = title;
+      if (card) card.title = title;
+      statusTxt.textContent = label;
+    };
+
     if (!active) {
-      pill.className = "asc-pill offline";
-      pill.title = "Nenhuma fonte ativa";
-      statusTxt.textContent = "INATIVA";
+      applyStatus("asc-status offline", "Offline", "Nenhuma fonte ativa");
       return;
     }
 
@@ -294,9 +300,11 @@
       rawStatus === "syncing";
 
     if (isSyncingActive) {
-      pill.className = "asc-pill is-syncing";
-      pill.title = fb?.message || "Sincronizando catálogo em segundo plano...";
-      statusTxt.textContent = "SINCRONIZANDO";
+      applyStatus(
+        "asc-status is-syncing",
+        "Sincronizando",
+        fb?.message || "Sincronizando catálogo em segundo plano..."
+      );
       return;
     }
 
@@ -304,10 +312,11 @@
       fb?.state === "error" ||
       ["error", "invalid", "offline", "failed"].includes(rawStatus);
     if (isErrorActive) {
-      const label = rawStatus === "offline" ? "OFFLINE" : "ERRO";
-      pill.className = `asc-pill is-error ${rawStatus === "offline" ? "is-offline" : ""}`.trim();
-      pill.title = fb?.message || active.last_status_message || "Falha na sincronização da fonte ativa";
-      statusTxt.textContent = label;
+      applyStatus(
+        "asc-status offline is-error",
+        "Offline",
+        fb?.message || active.last_status_message || "Falha na sincronização da fonte ativa"
+      );
       return;
     }
 
@@ -317,15 +326,15 @@
       rawStatus === "valid" ||
       Number(active.item_count || 0) > 0;
     if (isOnline) {
-      pill.className = "asc-pill online";
-      pill.title = fb?.message || active.last_status_message || "Fonte ativa online";
-      statusTxt.textContent = "ONLINE";
+      applyStatus(
+        "asc-status online",
+        "Online",
+        fb?.message || active.last_status_message || "Fonte ativa online"
+      );
       return;
     }
 
-    pill.className = "asc-pill offline";
-    pill.title = active.last_status_message || "Aguardando sincronização";
-    statusTxt.textContent = "PENDENTE";
+    applyStatus("asc-status offline", "Offline", active.last_status_message || "Aguardando sincronização");
   }
 
   function renderSourceControls() {
@@ -333,38 +342,7 @@
     if (active) {
       appState.activeSource = active;
     }
-
-    // Card FONTE ATIVA informativo no rodape da barra lateral
-    const nameEl = document.getElementById("asc-name");
-    const profEl = document.getElementById("asc-profile");
-    const metEl = document.getElementById("asc-metrics");
-
     updateActiveSourceSidebarBadge();
-
-    if (active) {
-      if (nameEl) {
-        nameEl.textContent = active.preferred_name || active.name;
-        nameEl.title = active.preferred_name || active.name;
-      }
-      if (profEl) {
-        profEl.textContent = active.technical_profile || active.server;
-        profEl.title = active.technical_profile || active.server;
-      }
-      if (metEl) {
-        const parts = [`${fmtInt(active.item_count)} itens`];
-        if (active.max_connections != null) {
-          parts.push(`${active.active_connections ?? 0}/${active.max_connections} conexões`);
-        }
-        metEl.textContent = parts.join("  ·  ");
-      }
-    } else {
-      if (nameEl) {
-        nameEl.textContent = "Nenhuma fonte ativa";
-        nameEl.title = "Nenhuma fonte ativa";
-      }
-      if (profEl) profEl.textContent = "Importe em Listas";
-      if (metEl) metEl.textContent = "0 itens";
-    }
   }
 
   function updateTopbarSearchContext(section) {
@@ -384,11 +362,7 @@
       form.classList.toggle("hidden", hideTopbar);
     }
     if (input) {
-      input.placeholder = isDownloads
-        ? "Buscar nos downloads por título ou arquivo..."
-        : isLists
-          ? "Buscar listas por nome, perfil ou servidor..."
-          : "Buscar canais, filmes ou séries...";
+      input.placeholder = "Buscar";
       if (isDownloads) {
         input.value = appState.downloadsSearchQuery || "";
       } else if (isLists) {
@@ -4091,9 +4065,16 @@
       });
     });
 
-    // Atalho no card FONTE ATIVA da sidebar leva para a aba Listas
-    document.getElementById("active-source-card")?.addEventListener("click", () => {
+    // Atalho no indicador de status da sidebar leva para a aba Listas
+    const sidebarStatusEl = document.getElementById("active-source-card");
+    sidebarStatusEl?.addEventListener("click", () => {
       navigate("lists");
+    });
+    sidebarStatusEl?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        navigate("lists");
+      }
     });
 
     // Busca contextual por aba (Downloads e Listas filtram localmente; demais abas pesquisam catalogo IPTV)

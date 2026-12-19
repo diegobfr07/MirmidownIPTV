@@ -82,19 +82,12 @@
 
       <div class="sidebar-spacer"></div>
 
-      <!-- Card FONTE ATIVA no canto inferior esquerdo -->
-      <div id="active-source-card" class="active-source-card">
-        <div class="asc-header">
-          <span class="asc-caption">FONTE ATIVA</span>
-          <span id="asc-status-pill" class="asc-pill offline">
-            <span class="asc-dot"></span>
-            <span id="asc-status-text">INATIVA</span>
-          </span>
-        </div>
-        <div id="asc-name" class="asc-name" title="Nenhuma fonte ativa">Nenhuma fonte ativa</div>
-        <div id="asc-profile" class="asc-profile">Importe em Listas</div>
-        <div class="asc-divider"></div>
-        <div id="asc-metrics" class="asc-metrics">0 itens</div>
+      <!-- Indicador minimalista de status no rodape da sidebar (sem caixa/borda) -->
+      <div id="active-source-card" class="sidebar-status" role="button" tabindex="0" title="Status da fonte ativa">
+        <span id="asc-status-pill" class="asc-status offline">
+          <span class="asc-dot" aria-hidden="true"></span>
+          <span id="asc-status-text">Offline</span>
+        </span>
       </div>
     </aside>
 
@@ -108,11 +101,11 @@
             <input
               id="global-search-input"
               type="text"
-              placeholder="Buscar canais, filmes ou séries..."
+              placeholder="Buscar"
+              aria-label="Buscar"
               autocomplete="off"
             />
           </div>
-          <button type="submit" class="btn btn-primary">Buscar</button>
         </form>
       </header>
 

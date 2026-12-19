@@ -30,10 +30,15 @@ def test_shielded_python_files_and_sidebar_badge_css() -> None:
         actual_sha = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()
         assert actual_sha == expected_sha, f"Arquivo blindado modificado: {rel}"
 
-    # 2) Regras CSS do selo lateral sincronizado (ambar syncing, vermelho error, nowrap, reduced-motion)
+    # 2) Regras CSS do indicador minimalista lateral (sem caixa/borda, verde estatico, vermelho estatico, ambar pulsing, reduced-motion)
     css = (root / "web" / "styles" / "components.css").read_text(encoding="utf-8")
-    assert ".asc-pill.is-syncing" in css
-    assert ".asc-pill.is-error" in css
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    assert "FONTE ATIVA" not in html
+    assert 'id="asc-name"' not in html
+    assert 'id="asc-metrics"' not in html
+    assert ".asc-status.online" in css
+    assert ".asc-status.offline" in css
+    assert ".asc-status.is-syncing" in css
     assert "@keyframes ascDotPulse" in css
     assert "prefers-reduced-motion: reduce" in css
     assert "white-space: nowrap;" in css
@@ -162,6 +167,10 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
           series_preview: [],
         }),
         get_download_status_map: async () => ({ active_count: 0, has_active: false, by_item_id: {}, by_url: {}, by_title: {} }),
+        search_global: async (q) => {
+          window.__lastSearchQuery = String(q || "");
+          return { live: [], movie: [], series: [] };
+        },
         activate_and_sync_source: async (sid) => {
           const targetId = Number(sid);
           window.__mockSources.forEach((s) => { s.is_active = Number(s.id) === targetId; });
@@ -180,25 +189,24 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
     <script>
       function readSidebarState() {
         const card = document.getElementById("active-source-card");
-        const header = card?.querySelector(".asc-header");
         const pill = document.getElementById("asc-status-pill");
         const txt = document.getElementById("asc-status-text");
-        const name = document.getElementById("asc-name");
-        const metrics = document.getElementById("asc-metrics");
-        const pillRect = pill ? pill.getBoundingClientRect() : null;
-        const headerRect = header ? header.getBoundingClientRect() : null;
-        const cardRect = card ? card.getBoundingClientRect() : null;
+        const dot = pill?.querySelector(".asc-dot") || null;
+        const cardStyle = card ? getComputedStyle(card) : null;
         const pillStyle = pill ? getComputedStyle(pill) : null;
+        const dotStyle = dot ? getComputedStyle(dot) : null;
+        const cardRect = card ? card.getBoundingClientRect() : null;
         return {
           text: txt ? txt.textContent.trim() : null,
           className: pill ? pill.className : null,
-          name: name ? name.textContent.trim() : null,
-          metrics: metrics ? metrics.textContent.trim() : null,
           whiteSpace: pillStyle ? pillStyle.whiteSpace : null,
-          pillHeight: pillRect ? Math.round(pillRect.height * 10) / 10 : null,
-          pillRight: pillRect ? Math.round(pillRect.right * 10) / 10 : null,
-          headerRight: headerRect ? Math.round(headerRect.right * 10) / 10 : null,
-          headerHeight: headerRect ? Math.round(headerRect.height * 10) / 10 : null,
+          cardBg: cardStyle ? cardStyle.backgroundColor : null,
+          cardBorder: cardStyle ? cardStyle.borderTopWidth : null,
+          pillBg: pillStyle ? pillStyle.backgroundColor : null,
+          pillBorder: pillStyle ? pillStyle.borderTopWidth : null,
+          dotAnim: dotStyle ? dotStyle.animationName : null,
+          dotColor: dotStyle ? dotStyle.backgroundColor : null,
+          dotShadow: dotStyle ? dotStyle.boxShadow : null,
           cardHeight: cardRect ? Math.round(cardRect.height * 10) / 10 : null,
         };
       }
@@ -207,8 +215,62 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
         try {
           await new Promise((r) => setTimeout(r, 200));
 
-          // Cenario 0: Estado inicial ONLINE na fonte #1
+          // Cenario 0: Estado inicial Online na fonte #1 + valida barra de busca centralizada e layout sem bordas duras
           const s0_initial = readSidebarState();
+
+          const topbarEl = document.getElementById("topbar");
+          const formEl = document.getElementById("global-search-form");
+          const inputEl = document.getElementById("global-search-input");
+          const sidebarEl = document.getElementById("sidebar");
+          const shellEl = document.getElementById("app-shell");
+          const tbRect = topbarEl.getBoundingClientRect();
+          const fmRect = formEl.getBoundingClientRect();
+          const tbCenter = tbRect.left + tbRect.width / 2;
+          const fmCenter = fmRect.left + fmRect.width / 2;
+          const searchMetrics = {
+            hasSubmitBtn: Boolean(formEl.querySelector('button[type="submit"]')),
+            placeholder: inputEl.getAttribute("placeholder"),
+            formWidth: Math.round(fmRect.width),
+            topbarWidth: Math.round(tbRect.width),
+            centerDelta: Math.abs(Math.round(fmCenter - tbCenter)),
+          };
+          const layoutBorders = {
+            shellTop: getComputedStyle(shellEl).borderTopWidth,
+            sidebarRight: getComputedStyle(sidebarEl).borderRightWidth,
+            topbarBottom: getComputedStyle(topbarEl).borderBottomWidth,
+          };
+
+          // Verifica submissao da busca via Enter (sem botao lateral)
+          inputEl.value = "Globo";
+          formEl.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 120));
+          const searchedQuery = window.__lastSearchQuery || null;
+          inputEl.value = "";
+
+          // Verifica ausencia de bordas duras em .cat-sidebar e .live-card
+          const tmpCat = document.createElement("div");
+          tmpCat.className = "cat-sidebar";
+          const tmpLive = document.createElement("div");
+          tmpLive.className = "media-card live-card";
+          document.body.appendChild(tmpCat);
+          document.body.appendChild(tmpLive);
+          const surfaceBorders = {
+            catSidebarTop: getComputedStyle(tmpCat).borderTopWidth,
+            liveCardTop: getComputedStyle(tmpLive).borderTopWidth,
+          };
+          tmpCat.remove();
+          tmpLive.remove();
+
+          // Verifica overlay transparente do player preservado (sidebar e topbar opacos #0B0712)
+          document.documentElement.classList.add("player-active");
+          document.body.classList.add("player-active");
+          const playerOverlayCheck = {
+            bodyBg: getComputedStyle(document.body).backgroundColor,
+            sidebarBg: getComputedStyle(sidebarEl).backgroundColor,
+            topbarBg: getComputedStyle(topbarEl).backgroundColor,
+          };
+          document.documentElement.classList.remove("player-active");
+          document.body.classList.remove("player-active");
 
           // Cenario 1: Navega para Listas e inicia sync na fonte ativa (#1)
           await window.MirmidownApp.navigate("lists");
@@ -241,7 +303,7 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
           await new Promise((r) => setTimeout(r, 650));
           const s3_after_ok = readSidebarState();
 
-          // Cenario 4: Troca fonte ativa para #2 clicando Play -> SINCRONIZANDO imediato -> falha -> ERRO (nunca ONLINE)
+          // Cenario 4: Troca fonte ativa para #2 clicando Play -> Sincronizando imediato -> falha -> Offline (nunca Online)
           await window.MirmidownApp.navigate("lists");
           await new Promise((r) => setTimeout(r, 120));
           const playBtn2 = document.querySelector('[data-play-src="2"]');
@@ -259,7 +321,7 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
           await new Promise((r) => setTimeout(r, 650));
           const s4b_after_error = readSidebarState();
 
-          // Cenario 5: Fonte #1 volta ativa ONLINE enquanto uma fonte NAO-ATIVA (#3) esta sincronizando
+          // Cenario 5: Fonte #1 volta ativa Online enquanto uma fonte NAO-ATIVA (#3) esta sincronizando
           window.__mockSources[0].is_active = true;
           window.__mockSources[0].last_status = "ok";
           window.__mockSources[1].is_active = false;
@@ -278,7 +340,7 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
           window.__mockSyncState = { running: false, ok: true, source_id: 3 };
           await new Promise((r) => setTimeout(r, 550));
 
-          // Cenario 6: Sem fonte ativa -> INATIVA
+          // Cenario 6: Sem fonte ativa -> Offline
           window.__mockSources = [];
           window.__mockSyncState = { running: false };
           await window.MirmidownApp.navigate("lists");
@@ -288,6 +350,13 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
           const out = document.createElement("pre");
           out.id = "edge-result";
           out.textContent = JSON.stringify({
+            hasAscName: Boolean(document.getElementById("asc-name")),
+            hasAscMetrics: Boolean(document.getElementById("asc-metrics")),
+            searchMetrics,
+            searchedQuery,
+            layoutBorders,
+            surfaceBorders,
+            playerOverlayCheck,
             s0_initial,
             row1BadgeSyncing,
             s1_syncing_on_lists,
@@ -345,58 +414,82 @@ def test_active_source_sidebar_badge_sync_lifecycle_in_real_edge() -> None:
         data = json.loads(m.group(1).replace("&quot;", '"').replace("&amp;", "&"))
         assert "error" not in data, f"Erro JS no Edge: {data.get('error')}"
 
-        # 0) Inicial ONLINE
-        s0 = data["s0_initial"]
-        assert s0["text"] == "ONLINE"
-        assert "online" in s0["className"]
-        assert s0["name"] == "Lista BR Principal"
+        # Indicador minimalista sem caixa/borda/nome/contagem
+        assert data["hasAscName"] is False
+        assert data["hasAscMetrics"] is False
 
-        # 1) Clicou Play na fonte ativa -> tabela + card lateral ambos em SINCRONIZANDO + estabilidade visual
+        # Barra de busca centralizada e sem botao lateral roxo + Enter submete busca
+        sm = data["searchMetrics"]
+        assert sm["hasSubmitBtn"] is False
+        assert sm["placeholder"] == "Buscar"
+        assert sm["formWidth"] < sm["topbarWidth"] - 100
+        assert sm["centerDelta"] <= 2, f"Busca nao esta centralizada: {sm}"
+        assert data["searchedQuery"] == "Globo"
+
+        # Sem linhas duras de separacao (1px solid) em shell/sidebar/topbar/categorias/cards ao vivo
+        assert data["layoutBorders"] == {"shellTop": "0px", "sidebarRight": "0px", "topbarBottom": "0px"}
+        assert data["surfaceBorders"] == {"catSidebarTop": "0px", "liveCardTop": "0px"}
+
+        # Overlay transparente do player preservado: sidebar e topbar opacos (#0B0712) enquanto body e transparente
+        assert data["playerOverlayCheck"] == {
+            "bodyBg": "rgba(0, 0, 0, 0)",
+            "sidebarBg": "rgb(11, 7, 18)",
+            "topbarBg": "rgb(11, 7, 18)",
+        }
+
+        # 0) Inicial Online (sem caixa, sem borda, brilho verde estatico)
+        s0 = data["s0_initial"]
+        assert s0["text"] == "Online"
+        assert "online" in s0["className"]
+        assert s0["cardBg"] == "rgba(0, 0, 0, 0)"
+        assert s0["cardBorder"] == "0px"
+        assert s0["pillBg"] == "rgba(0, 0, 0, 0)"
+        assert s0["pillBorder"] == "0px"
+        assert s0["dotAnim"] == "none"
+        assert s0["dotShadow"] != "none"
+
+        # 1) Clicou Play na fonte ativa -> tabela + indicador lateral ambos em Sincronizando (pulso suave) + altura estavel
         assert data["row1BadgeSyncing"] == "Sincronizando"
         s1 = data["s1_syncing_on_lists"]
-        assert s1["text"] == "SINCRONIZANDO"
+        assert s1["text"] == "Sincronizando"
         assert "is-syncing" in s1["className"]
         assert "online" not in s1["className"]
         assert s1["whiteSpace"] == "nowrap"
-        assert s1["pillHeight"] <= 22.0
-        assert s1["pillRight"] <= s1["headerRight"] + 1.0, f"Selo vazou a direita: {s1}"
-        assert abs(s1["headerHeight"] - s0["headerHeight"]) <= 1.0, f"Cabecalho mudou altura: {s0} vs {s1}"
-        assert abs(s1["cardHeight"] - s0["cardHeight"]) <= 1.0, f"Card mudou altura: {s0} vs {s1}"
+        assert s1["dotAnim"] == "ascDotPulse"
+        assert abs(s1["cardHeight"] - s0["cardHeight"]) <= 1.0, f"Indicador mudou altura: {s0} vs {s1}"
 
-        # 2) Troca para outra aba (Inicio) mantem SINCRONIZANDO
+        # 2) Troca para outra aba (Inicio) mantem Sincronizando
         s2 = data["s2_syncing_on_home"]
-        assert s2["text"] == "SINCRONIZANDO"
+        assert s2["text"] == "Sincronizando"
         assert "is-syncing" in s2["className"]
 
-        # 3) Ao concluir OK volta para ONLINE e atualiza contagem de itens
+        # 3) Ao concluir OK volta para Online (sem animacao)
         s3 = data["s3_after_ok"]
-        assert s3["text"] == "ONLINE"
+        assert s3["text"] == "Online"
         assert "online" in s3["className"]
         assert "is-syncing" not in s3["className"]
-        assert "54.321" in s3["metrics"]
+        assert s3["dotAnim"] == "none"
 
-        # 4) Trocar para fonte #2 -> SINCRONIZANDO imediato -> erro -> ERRO (jamais falso ONLINE)
+        # 4) Trocar para fonte #2 -> Sincronizando imediato -> erro -> Offline vermelho estatico (jamais falso Online)
         s4a = data["s4a_switched_syncing"]
-        assert s4a["name"] == "Lista Secundaria"
-        assert s4a["text"] == "SINCRONIZANDO"
+        assert s4a["text"] == "Sincronizando"
         assert "is-syncing" in s4a["className"]
 
         s4b = data["s4b_after_error"]
-        assert s4b["name"] == "Lista Secundaria"
-        assert s4b["text"] == "ERRO"
-        assert "is-error" in s4b["className"]
+        assert s4b["text"] == "Offline"
+        assert "offline" in s4b["className"]
         assert "online" not in s4b["className"]
+        assert s4b["dotAnim"] == "none"
 
-        # 5) Sincronizar fonte NAO-ATIVA (#3) NAO altera o selo ONLINE da fonte ativa (#1)
+        # 5) Sincronizar fonte NAO-ATIVA (#3) NAO altera o status Online da fonte ativa (#1)
         assert data["row3Badge"] == "Sincronizando"
         s5 = data["s5_non_active_sync"]
-        assert s5["name"] == "Lista BR Principal"
-        assert s5["text"] == "ONLINE"
+        assert s5["text"] == "Online"
         assert "online" in s5["className"]
         assert "is-syncing" not in s5["className"]
 
-        # 6) Sem fonte ativa -> INATIVA
+        # 6) Sem fonte ativa -> Offline estatico
         s6 = data["s6_no_active"]
-        assert s6["text"] == "INATIVA"
+        assert s6["text"] == "Offline"
         assert "offline" in s6["className"]
-        assert s6["name"] == "Nenhuma fonte ativa"
+        assert s6["dotAnim"] == "none"

@@ -602,7 +602,7 @@ def test_v3_help_tab_sidebar_navigation_and_humanized_content() -> None:
         assert data["hasGearText"] is True
         assert data["hasTimeshiftText"] is True
         assert data["hasShortcuts"] is True
-        assert data["badgeText"] == "SINCRONIZANDO"
+        assert data["badgeText"] == "Sincronizando"
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

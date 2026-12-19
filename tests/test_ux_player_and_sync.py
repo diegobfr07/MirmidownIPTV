@@ -302,13 +302,16 @@ def test_topbar_clean_and_contextual_search_per_tab() -> None:
     app_js = (PROJECT_ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
 
-    # 1. Controles redundantes removidos da #topbar; card FONTE ATIVA preservado na sidebar
+    # 1. Controles redundantes removidos da #topbar; indicador minimalista preservado na sidebar; busca sem botao lateral
     assert "topbar-source-controls" not in html
     assert 'id="source-dropdown"' not in html
     assert 'id="btn-next-source"' not in html
     assert 'id="btn-quick-sync"' not in html
     assert 'id="active-source-card"' in html
     assert 'id="global-search-form"' in html
+    assert 'placeholder="Buscar"' in html
+    topbar_html = html[html.index('id="topbar"') : html.index("</header>")]
+    assert 'type="submit"' not in topbar_html
 
     # Nenhum listener orfao em app.js para controles removidos da topbar
     assert "source-dropdown-trigger" not in app_js
@@ -321,8 +324,7 @@ def test_topbar_clean_and_contextual_search_per_tab() -> None:
     assert "function updateTopbarSearchContext(section)" in app_js
     assert 'const isSettings = section === "settings";' in app_js
     assert 'const isDownloads = section === "downloads";' in app_js
-    assert '"Buscar nos downloads por título ou arquivo..."' in app_js
-    assert '"Buscar canais, filmes ou séries..."' in app_js
+    assert 'input.placeholder = "Buscar";' in app_js
     assert "function filterDownloadsLocally(" in app_js
     assert 'if (appState.currentSection === "downloads")' in app_js
     assert 'if (appState.currentSection === "settings")' in app_js
@@ -382,7 +384,7 @@ def test_window_restored_bounds_dpi_dwm_and_resize_sync(tmp_path: Path) -> None:
     assert "native_form.ClientSizeChanged +=" in win32_src
 
     css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
-    assert "border-top: 1px solid rgba(168, 85, 247, 0.22);" in css
+    assert "border-top: none;" in css
 
     # 5. notify_window_resized incrementa window_resize_seq exposto em get_player_state()
     host = NativeMpvHost()
