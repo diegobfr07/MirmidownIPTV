@@ -1989,7 +1989,7 @@ body.player-active .views-host {
 
 .settings-downloads-grid {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.35fr);
+  grid-template-columns: 1fr 1fr;
   align-items: start;
   gap: 16px 24px;
 }
@@ -2102,6 +2102,40 @@ body.player-active .views-host {
   font-size: 10.5px;
   color: var(--text-muted, #9488AD);
   font-variant-numeric: tabular-nums;
+}
+
+.dl-slider-scale-stops {
+  position: relative;
+  height: 16px;
+  font-size: 10.5px;
+  color: var(--text-muted, #9488AD);
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-slider-scale-stops span {
+  position: absolute;
+  top: 0;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.dl-slider-scale-stops span:nth-child(1) {
+  left: 7.5px;
+  transform: translateX(-50%);
+}
+
+.dl-slider-scale-stops span:nth-child(2) {
+  left: calc(7.5px + (100% - 15px) * 0.333333);
+  transform: translateX(-50%);
+}
+
+.dl-slider-scale-stops span:nth-child(3) {
+  left: calc(7.5px + (100% - 15px) * 0.666667);
+  transform: translateX(-50%);
+}
+
+.dl-slider-scale-stops span:nth-child(4) {
+  right: 0;
 }
 
 /* --- Slider de Duracao do Timeshift + Stepper numerico escuro sem setas brancas --- */

@@ -2405,17 +2405,52 @@
     return { tasks, totalQueueCount: queueTasks.length, local_files, query: q };
   }
 
+  const DL_CONCURRENT_STOPS = [1, 3, 5, 0];
+
+  function dlConcurrentToSliderIdx(maxConcurrent) {
+    const n = Number(maxConcurrent);
+    if (!Number.isFinite(n) || n <= 0) return 3;
+    if (n <= 1) return 0;
+    if (n <= 3) return 1; // mapeia 2 legado -> 3
+    return 2; // mapeia 4 legado -> 5
+  }
+
+  function dlSliderIdxToConcurrent(sliderIdx) {
+    const idx = Math.max(0, Math.min(3, Math.round(Number(sliderIdx))));
+    if (!Number.isFinite(idx)) return 0;
+    return DL_CONCURRENT_STOPS[idx];
+  }
+
+  function formatDlConcurrentLabel(maxConcurrent) {
+    const n = Number(maxConcurrent);
+    return !Number.isFinite(n) || n <= 0 ? "Ilimitado" : String(Math.round(n));
+  }
+
+  function updateDlConcurrentSliderVisual(sliderEl, labelEl, sliderIdx) {
+    const raw = Number(sliderIdx);
+    const idx = Number.isFinite(raw) ? Math.max(0, Math.min(3, Math.round(raw))) : 3;
+    const pct = (idx / 3) * 100;
+    if (sliderEl) {
+      sliderEl.value = String(idx);
+      sliderEl.style.setProperty("--dl-slider-pct", `${pct.toFixed(1)}%`);
+    }
+    if (labelEl) {
+      const conc = dlSliderIdxToConcurrent(idx);
+      labelEl.textContent = formatDlConcurrentLabel(conc);
+      labelEl.classList.toggle("is-unlimited", conc <= 0);
+    }
+  }
+
   function dlSpeedLimitToSliderVal(speedLimitMbs) {
     const n = Number(speedLimitMbs || 0);
-    if (!Number.isFinite(n) || n <= 0) return 110;
-    const clamped = Math.max(10, Math.min(100, Math.round(n / 10) * 10));
-    return clamped;
+    if (!Number.isFinite(n) || n <= 0) return 101;
+    return Math.max(1, Math.min(100, Math.round(n)));
   }
 
   function dlSliderValToSpeedLimit(sliderVal) {
-    const n = Number(sliderVal || 110);
-    if (!Number.isFinite(n) || n >= 110) return 0;
-    return Math.max(10, Math.min(100, Math.round(n / 10) * 10));
+    const n = Number(sliderVal ?? 101);
+    if (!Number.isFinite(n) || n >= 101) return 0;
+    return Math.max(1, Math.min(100, Math.round(n)));
   }
 
   function formatDlSpeedLimitLabel(speedLimitMbs) {
@@ -2424,8 +2459,9 @@
   }
 
   function updateDlSliderVisual(sliderEl, labelEl, sliderVal) {
-    const val = Math.max(10, Math.min(110, Number(sliderVal || 110)));
-    const pct = ((val - 10) / 100) * 100;
+    const raw = Number(sliderVal ?? 101);
+    const val = Number.isFinite(raw) ? Math.max(1, Math.min(101, Math.round(raw))) : 101;
+    const pct = ((val - 1) / 100) * 100;
     if (sliderEl) {
       sliderEl.value = String(val);
       sliderEl.style.setProperty("--dl-slider-pct", `${pct.toFixed(1)}%`);
@@ -3425,6 +3461,8 @@
       };
     }
     const initConc = Number(appState.downloadSettings.max_concurrent ?? 0);
+    const initConcIdx = dlConcurrentToSliderIdx(initConc);
+    const initConcEff = dlSliderIdxToConcurrent(initConcIdx);
     const initLimit = Number(appState.downloadSettings.speed_limit_mbs ?? 0);
     const initSliderVal = dlSpeedLimitToSliderVal(initLimit);
     const initTsMinutes =
@@ -3550,15 +3588,19 @@
         <h3 class="section-title">Downloads VOD (Simultâneos e Velocidade)</h3>
         <div class="settings-downloads-grid">
           <div class="dl-ctrl-group">
-            <label class="dl-ctrl-label" for="dl-max-concurrent">Downloads simultâneos</label>
-            <select id="dl-max-concurrent" class="select-native dl-ctrl-select" title="Atenção: cada provedor IPTV limita o total de conexões simultâneas da conta.">
-              <option value="1" ${initConc === 1 ? "selected" : ""}>1 simultâneo</option>
-              <option value="2" ${initConc === 2 ? "selected" : ""}>2 simultâneos</option>
-              <option value="3" ${initConc === 3 ? "selected" : ""}>3 simultâneos</option>
-              <option value="4" ${initConc === 4 ? "selected" : ""}>4 simultâneos</option>
-              <option value="5" ${initConc === 5 ? "selected" : ""}>5 simultâneos</option>
-              <option value="0" ${initConc === 0 ? "selected" : ""}>Ilimitado (Padrão)</option>
-            </select>
+            <div class="dl-ctrl-speed-head">
+              <label class="dl-ctrl-label" for="dl-max-concurrent">Downloads simultâneos</label>
+              <span class="dl-speed-badge ${initConcEff <= 0 ? "is-unlimited" : ""}" id="dl-max-concurrent-label">${esc(formatDlConcurrentLabel(initConcEff))}</span>
+            </div>
+            <div class="dl-slider-wrap">
+              <input id="dl-max-concurrent" class="dl-speed-slider" type="range" min="0" max="3" step="1" value="${initConcIdx}" aria-label="Downloads simultâneos" />
+              <div class="dl-slider-scale-stops" id="dl-max-concurrent-scale">
+                <span>1</span>
+                <span>3</span>
+                <span>5</span>
+                <span>Ilimitado</span>
+              </div>
+            </div>
             <span class="text-muted dl-ctrl-hint">Atenção: cada provedor IPTV limita o total de conexões simultâneas da conta. Alterações são aplicadas em tempo real sem reiniciar o app.</span>
           </div>
 
@@ -3568,11 +3610,9 @@
               <span class="dl-speed-badge ${initLimit <= 0 ? "is-unlimited" : ""}" id="dl-speed-limit-label">${esc(formatDlSpeedLimitLabel(initLimit))}</span>
             </div>
             <div class="dl-slider-wrap">
-              <input id="dl-speed-limit" class="dl-speed-slider" type="range" min="10" max="110" step="10" value="${initSliderVal}" aria-label="Limite de velocidade global de downloads" />
-              <div class="dl-slider-scale">
-                <span>10 MB/s</span>
-                <span>50 MB/s</span>
-                <span>100 MB/s</span>
+              <input id="dl-speed-limit" class="dl-speed-slider" type="range" min="1" max="101" step="1" value="${initSliderVal}" aria-label="Limite de velocidade global de downloads" />
+              <div class="dl-slider-scale" id="dl-speed-limit-scale">
+                <span>1 MB/s</span>
                 <span>Ilimitado</span>
               </div>
             </div>
@@ -3648,14 +3688,20 @@
     });
 
     // Controles em tempo real de Downloads VOD (Simultaneos + Limite de velocidade)
-    const selEl = view.querySelector("#dl-max-concurrent");
+    const concSliderEl = view.querySelector("#dl-max-concurrent");
+    const concLabelEl = view.querySelector("#dl-max-concurrent-label");
     const sliderEl = view.querySelector("#dl-speed-limit");
     const labelEl = view.querySelector("#dl-speed-limit-label");
+    updateDlConcurrentSliderVisual(concSliderEl, concLabelEl, initConcIdx);
     updateDlSliderVisual(sliderEl, labelEl, initSliderVal);
 
-    selEl?.addEventListener("change", () => {
-      const nextConc = Number(selEl.value);
-      const curLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 110);
+    concSliderEl?.addEventListener("input", () => {
+      updateDlConcurrentSliderVisual(concSliderEl, concLabelEl, concSliderEl.value);
+    });
+    concSliderEl?.addEventListener("change", () => {
+      updateDlConcurrentSliderVisual(concSliderEl, concLabelEl, concSliderEl.value);
+      const nextConc = dlSliderIdxToConcurrent(concSliderEl.value);
+      const curLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 101);
       persistDownloadSettingsNow(nextConc, curLimit);
     });
 
@@ -3668,8 +3714,8 @@
         clearTimeout(appState.dlSaveDebounceTimer);
         appState.dlSaveDebounceTimer = null;
       }
-      const nextConc = Number(selEl ? selEl.value : appState.downloadSettings.max_concurrent);
-      const nextLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 110);
+      const nextConc = dlSliderIdxToConcurrent(concSliderEl ? concSliderEl.value : 3);
+      const nextLimit = dlSliderValToSpeedLimit(sliderEl ? sliderEl.value : 101);
       appState.dlSaveDebounceTimer = setTimeout(() => {
         appState.dlSaveDebounceTimer = null;
         persistDownloadSettingsNow(nextConc, nextLimit);

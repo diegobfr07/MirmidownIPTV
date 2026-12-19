@@ -1585,7 +1585,7 @@ class ApiBridge:
         if sl not in ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS:
             return {
                 "ok": False,
-                "message": "Limite de velocidade deve ser 0 (Ilimitado) ou múltiplo de 10 entre 10 e 100 MB/s.",
+                "message": "Limite de velocidade deve ser 0 (Ilimitado) ou inteiro entre 1 e 100 MB/s.",
             }
         applied_mc = self._download_service.set_max_concurrent(mc, persist=True)
         applied_sl = self._download_service.set_speed_limit_mbs(sl, persist=True)

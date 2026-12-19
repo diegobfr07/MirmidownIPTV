@@ -95,25 +95,27 @@ def test_download_settings_defaults_validation_and_persistence_across_restart(tm
         cfg = bridge1.get_download_settings()
         assert cfg == {"ok": True, "max_concurrent": 0, "speed_limit_mbs": 0}
 
-        # 2. Validacao estrita rejeita valores invalidos
+        # 2. Validacao estrita rejeita valores invalidos (1..100 continuo e permitido)
         assert bridge1.save_download_settings(6, 0)["ok"] is False
         assert bridge1.save_download_settings(-1, 0)["ok"] is False
-        assert bridge1.save_download_settings(3, 15)["ok"] is False
+        assert bridge1.save_download_settings(3, -1)["ok"] is False
+        assert bridge1.save_download_settings(3, 101)["ok"] is False
         assert bridge1.save_download_settings(3, 110)["ok"] is False
         assert bridge1.save_download_settings(True, 0)["ok"] is False
         assert bridge1.save_download_settings(3, False)["ok"] is False
 
-        # 3. Aceita todos os valores oficiais permitidos
+        # 3. Aceita todos os valores oficiais permitidos (incluindo continuos 1..100 MB/s)
         for mc in ALLOWED_DOWNLOAD_CONCURRENT:
             res = bridge1.save_download_settings(mc, 0)
             assert res == {"ok": True, "max_concurrent": mc, "speed_limit_mbs": 0}
-        for sl in ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS:
+        for sl in (0, 1, 15, 37, 50, 99, 100):
             res = bridge1.save_download_settings(3, sl)
             assert res == {"ok": True, "max_concurrent": 3, "speed_limit_mbs": sl}
+        assert list(ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS) == list(range(0, 101))
 
-        # 4. Salva combinacao especifica (3 simultaneos + 50 MB/s) para validar persistencia apos reinicio
-        saved = bridge1.save_download_settings(3, 50)
-        assert saved == {"ok": True, "max_concurrent": 3, "speed_limit_mbs": 50}
+        # 4. Salva combinacao continua especifica (3 simultaneos + 37 MB/s) para validar persistencia apos reinicio
+        saved = bridge1.save_download_settings(3, 37)
+        assert saved == {"ok": True, "max_concurrent": 3, "speed_limit_mbs": 37}
     finally:
         bridge1.shutdown()
         db1.close()
@@ -122,9 +124,9 @@ def test_download_settings_defaults_validation_and_persistence_across_restart(tm
     db2, bridge2 = _make_bridge(tmp_path)
     try:
         reloaded = bridge2.get_download_settings()
-        assert reloaded == {"ok": True, "max_concurrent": 3, "speed_limit_mbs": 50}
+        assert reloaded == {"ok": True, "max_concurrent": 3, "speed_limit_mbs": 37}
         dl_payload = bridge2.get_downloads()
-        assert dl_payload["download_settings"] == {"max_concurrent": 3, "speed_limit_mbs": 50}
+        assert dl_payload["download_settings"] == {"max_concurrent": 3, "speed_limit_mbs": 37}
     finally:
         bridge2.shutdown()
         db2.close()
@@ -402,7 +404,7 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-        "app/desktop/api_bridge.py": "AC69520E4588366B144D6E856EA5C06875E3358CD46959DDF4BBAE846D162D92",
+        "app/desktop/api_bridge.py": "16C47CAED8C7C1A687165A5AC5D84D2A58E65C20B7E76C293D9952692182CC30",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
     }
     for rel, sha in expected_shielded.items():
@@ -511,26 +513,96 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
             prefCard && dlCard && (prefCard.compareDocumentPosition(dlCard) & Node.DOCUMENT_POSITION_FOLLOWING)
           );
           const settingsHasSources = Boolean(settingsView.querySelector("#settings-sources-card"));
-          const sel = settingsView.querySelector("#dl-max-concurrent");
+          const dlGrid = dlCard ? dlCard.querySelector(".settings-downloads-grid") : null;
+          const dlCols = dlGrid ? Array.from(dlGrid.querySelectorAll(".dl-ctrl-group")) : [];
+          const colRects = dlCols.map((c) => {
+            const r = c.getBoundingClientRect();
+            return { left: r.left, top: r.top, width: r.width, height: r.height };
+          });
+
+          const concSlider = settingsView.querySelector("#dl-max-concurrent");
+          const concLbl = settingsView.querySelector("#dl-max-concurrent-label");
+          const concScale = settingsView.querySelector("#dl-max-concurrent-scale");
+          const concScaleSpans = concScale ? Array.from(concScale.querySelectorAll("span")) : [];
+          const concScaleTexts = concScaleSpans.map((s) => s.textContent.trim());
+          const concTrackRect = concSlider ? concSlider.getBoundingClientRect() : null;
+          const concStopCenters = concScaleSpans.map((s) => {
+            const r = s.getBoundingClientRect();
+            return { text: s.textContent.trim(), center: r.left + r.width / 2, right: r.right };
+          });
+
           const slider = settingsView.querySelector("#dl-speed-limit");
           const lbl = settingsView.querySelector("#dl-speed-limit-label");
+          const speedScale = settingsView.querySelector("#dl-speed-limit-scale");
+          const speedScaleTexts = speedScale ? Array.from(speedScale.querySelectorAll("span")).map((s) => s.textContent.trim()) : [];
 
-          const options = sel ? Array.from(sel.options).map((o) => ({ value: o.value, text: o.textContent.trim() })) : [];
-          const initSel = sel ? sel.value : null;
-          const initSlider = slider ? slider.value : null;
+          const tsSlider = settingsView.querySelector("#pref-ts-duration");
+          const tsScaleTexts = Array.from(settingsView.querySelectorAll("#pref-ts-duration-wrap .dl-slider-scale span")).map((s) => s.textContent.trim());
+
+          const initConcTag = concSlider ? concSlider.tagName : null;
+          const initConcAttrs = concSlider ? { min: concSlider.min, max: concSlider.max, step: concSlider.step, value: concSlider.value } : null;
+          const initConcLbl = concLbl ? concLbl.textContent.trim() : null;
+          const initConcUnlim = concLbl ? concLbl.classList.contains("is-unlimited") : false;
+
+          const initSliderAttrs = slider ? { min: slider.min, max: slider.max, step: slider.step, value: slider.value } : null;
           const initLbl = lbl ? lbl.textContent.trim() : null;
 
-          // Arrasta slider para 50 MB/s (input atualiza rotulo imediatamente, change persiste)
-          slider.value = "50";
+          // Arrasta slider de velocidade para 37 MB/s (fluido, step=1)
+          slider.value = "37";
           slider.dispatchEvent(new Event("input", { bubbles: true }));
-          const afterInputLbl = lbl.textContent.trim();
+          const afterInput37Lbl = lbl.textContent.trim();
+          const afterInput37Unlim = lbl.classList.contains("is-unlimited");
           slider.dispatchEvent(new Event("change", { bubbles: true }));
-          await new Promise((r) => setTimeout(r, 200));
+          await new Promise((r) => setTimeout(r, 150));
 
-          // Muda seletor para 3 simultaneos
-          sel.value = "3";
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
-          await new Promise((r) => setTimeout(r, 200));
+          // Testa extremo minimo 1 MB/s
+          slider.value = "1";
+          slider.dispatchEvent(new Event("input", { bubbles: true }));
+          const afterInput1Lbl = lbl.textContent.trim();
+
+          // Muda slider de downloads simultaneos para idx 1 (3)
+          concSlider.value = "1";
+          concSlider.dispatchEvent(new Event("input", { bubbles: true }));
+          const concAfterInput1 = concLbl.textContent.trim();
+          const concAfterInput1Unlim = concLbl.classList.contains("is-unlimited");
+          slider.value = "37";
+          concSlider.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 150));
+
+          // Muda slider de downloads simultaneos para idx 0 (1) e idx 2 (5)
+          concSlider.value = "0";
+          concSlider.dispatchEvent(new Event("input", { bubbles: true }));
+          const concAfterInput0 = concLbl.textContent.trim();
+          concSlider.value = "2";
+          concSlider.dispatchEvent(new Event("input", { bubbles: true }));
+          const concAfterInput2 = concLbl.textContent.trim();
+
+          // Volta velocidade para 101 (Ilimitado = 0) e simultaneos para 3 (Ilimitado = 0)
+          concSlider.value = "3";
+          concSlider.dispatchEvent(new Event("input", { bubbles: true }));
+          const concAfterInput3 = concLbl.textContent.trim();
+          slider.value = "101";
+          slider.dispatchEvent(new Event("input", { bubbles: true }));
+          const afterInput101Lbl = lbl.textContent.trim();
+          slider.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 150));
+
+          // Resiliencia para valor legado salvo no banco (2 -> idx 1 / 3; 4 -> idx 2 / 5)
+          window.__dlState = { max_concurrent: 2, speed_limit_mbs: 15 };
+          await window.MirmidownApp.navigate("home");
+          await window.MirmidownApp.navigate("settings");
+          await new Promise((r) => setTimeout(r, 150));
+          const legacy2Idx = document.querySelector("#dl-max-concurrent")?.value || null;
+          const legacy2Lbl = document.querySelector("#dl-max-concurrent-label")?.textContent?.trim() || null;
+          const legacy15Val = document.querySelector("#dl-speed-limit")?.value || null;
+          const legacy15Lbl = document.querySelector("#dl-speed-limit-label")?.textContent?.trim() || null;
+
+          window.__dlState = { max_concurrent: 4, speed_limit_mbs: 0 };
+          await window.MirmidownApp.navigate("home");
+          await window.MirmidownApp.navigate("settings");
+          await new Promise((r) => setTimeout(r, 150));
+          const legacy4Idx = document.querySelector("#dl-max-concurrent")?.value || null;
+          const legacy4Lbl = document.querySelector("#dl-max-concurrent-label")?.textContent?.trim() || null;
 
           const report = {
             dlHasOldControls,
@@ -539,11 +611,36 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
             settingsActive,
             dlCardBelowPrefs,
             settingsHasSources,
-            options,
-            initSel,
-            initSlider,
+            colRects,
+            initConcTag,
+            initConcAttrs,
+            initConcLbl,
+            initConcUnlim,
+            concScaleTexts,
+            concTrackLeft: concTrackRect ? concTrackRect.left : 0,
+            concTrackWidth: concTrackRect ? concTrackRect.width : 0,
+            concTrackRight: concTrackRect ? concTrackRect.right : 0,
+            concStopCenters,
+            initSliderAttrs,
             initLbl,
-            afterInputLbl,
+            speedScaleTexts,
+            tsAttrs: tsSlider ? { min: tsSlider.min, max: tsSlider.max, step: tsSlider.step } : null,
+            tsScaleTexts,
+            afterInput37Lbl,
+            afterInput37Unlim,
+            afterInput1Lbl,
+            afterInput101Lbl,
+            concAfterInput0,
+            concAfterInput1,
+            concAfterInput1Unlim,
+            concAfterInput2,
+            concAfterInput3,
+            legacy2Idx,
+            legacy2Lbl,
+            legacy15Val,
+            legacy15Lbl,
+            legacy4Idx,
+            legacy4Lbl,
             savedCalls: window.__savedCalls,
           };
           const out = document.createElement("pre");
@@ -578,7 +675,8 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
                 "--disable-gpu",
                 "--no-sandbox",
                 f"--user-data-dir={Path(tdir) / 'edge_profile'}",
-                "--virtual-time-budget=4000",
+                "--window-size=1360,820",
+                "--virtual-time-budget=6000",
                 "--dump-dom",
                 page.as_uri(),
             ],
@@ -591,21 +689,62 @@ def test_frontend_downloads_control_panel_in_real_edge_and_shielding() -> None:
         m = re.search(r'<pre id="TEST_DL_REPORT">(.*?)</pre>', proc.stdout or "", re.DOTALL)
         assert m is not None, f"Relatorio DOM nao encontrado. stderr={proc.stderr[:400]}"
         rep = json.loads(m.group(1).replace("&quot;", '"'))
+        assert "error" not in rep, f"Erro JS no probe Edge: {rep.get('error')}"
         assert rep["dlHasOldControls"] is False
         assert rep["dlTaskRows"] == 2
         assert rep["dlHasLocalSection"] is True
         assert rep["settingsActive"] is True
         assert rep["dlCardBelowPrefs"] is True
         assert rep["settingsHasSources"] is False
-        assert [o["value"] for o in rep["options"]] == ["1", "2", "3", "4", "5", "0"]
-        assert rep["options"][2]["text"] == "3 simultâneos"
-        assert rep["options"][-1]["text"] == "Ilimitado (Padrão)"
-        assert rep["initSel"] == "0"
-        assert rep["initSlider"] == "110"
+
+        # 1) Layout 50% / 50% com alinhamento vertical
+        assert len(rep["colRects"]) == 2
+        c0, c1 = rep["colRects"]
+        assert abs(c0["width"] - c1["width"]) <= 2.0, f"Colunas nao estao 50/50: {rep['colRects']}"
+        assert abs(c0["top"] - c1["top"]) <= 2.0, f"Colunas desalinhadas verticalmente: {rep['colRects']}"
+
+        # 2) Slider de Downloads simultaneos: 4 paradas discretas (1, 3, 5, Ilimitado) alinhadas ao thumb
+        assert rep["initConcTag"] == "INPUT"
+        assert rep["initConcAttrs"] == {"min": "0", "max": "3", "step": "1", "value": "3"}
+        assert rep["initConcLbl"] == "Ilimitado"
+        assert rep["initConcUnlim"] is True
+        assert rep["concScaleTexts"] == ["1", "3", "5", "Ilimitado"]
+
+        tl = rep["concTrackLeft"]
+        tw = rep["concTrackWidth"]
+        stops = rep["concStopCenters"]
+        assert abs(stops[0]["center"] - (tl + 7.5)) <= 3.0
+        assert abs(stops[1]["center"] - (tl + 7.5 + (tw - 15.0) * (1.0 / 3.0))) <= 3.0
+        assert abs(stops[2]["center"] - (tl + 7.5 + (tw - 15.0) * (2.0 / 3.0))) <= 3.0
+        assert abs(stops[3]["right"] - rep["concTrackRight"]) <= 3.0
+
+        # 3) Slider fluido de Limite de velocidade: step=1, 1..101, apenas 2 rotulos extremos
+        assert rep["initSliderAttrs"] == {"min": "1", "max": "101", "step": "1", "value": "101"}
         assert rep["initLbl"] == "Ilimitado"
-        assert rep["afterInputLbl"] == "50 MB/s"
-        assert {"max_concurrent": 0, "speed_limit_mbs": 50} in rep["savedCalls"]
-        assert {"max_concurrent": 3, "speed_limit_mbs": 50} in rep["savedCalls"]
+        assert rep["speedScaleTexts"] == ["1 MB/s", "Ilimitado"]
+
+        # 4) Slider de Timeshift intacto
+        assert rep["tsAttrs"] == {"min": "30", "max": "120", "step": "30"}
+        assert rep["tsScaleTexts"] == ["30 min", "1h", "1h30", "2h"]
+
+        # 5) Interacao em tempo real e persistencia
+        assert rep["afterInput37Lbl"] == "37 MB/s"
+        assert rep["afterInput37Unlim"] is False
+        assert rep["afterInput1Lbl"] == "1 MB/s"
+        assert rep["afterInput101Lbl"] == "Ilimitado"
+        assert rep["concAfterInput0"] == "1"
+        assert rep["concAfterInput1"] == "3"
+        assert rep["concAfterInput1Unlim"] is False
+        assert rep["concAfterInput2"] == "5"
+        assert rep["concAfterInput3"] == "Ilimitado"
+        assert {"max_concurrent": 0, "speed_limit_mbs": 37} in rep["savedCalls"]
+        assert {"max_concurrent": 3, "speed_limit_mbs": 37} in rep["savedCalls"]
+        assert {"max_concurrent": 0, "speed_limit_mbs": 0} in rep["savedCalls"]
+
+        # 6) Mapeamento seguro de valores legados salvos no banco (2->3, 4->5, 15->15 MB/s)
+        assert rep["legacy2Idx"] == "1" and rep["legacy2Lbl"] == "3"
+        assert rep["legacy15Val"] == "15" and rep["legacy15Lbl"] == "15 MB/s"
+        assert rep["legacy4Idx"] == "2" and rep["legacy4Lbl"] == "5"
 
 
 def test_hide_completed_downloads_from_queue_badge_and_auto_refresh_local_files_in_edge() -> None:
@@ -618,9 +757,9 @@ def test_hide_completed_downloads_from_queue_badge_and_auto_refresh_local_files_
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-        "app/core/config.py": "615B6687CB07433E003704FA899F7C2784C059EEEE489A93E7AC6E945E95D0E9",
+        "app/core/config.py": "449E67AC0F7C87BC6792DFB134A87E49F5C3FB17DEB6075FF06DC5A3D78A3871",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
-        "app/desktop/api_bridge.py": "AC69520E4588366B144D6E856EA5C06875E3358CD46959DDF4BBAE846D162D92",
+        "app/desktop/api_bridge.py": "16C47CAED8C7C1A687165A5AC5D84D2A58E65C20B7E76C293D9952692182CC30",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

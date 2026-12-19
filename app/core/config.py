@@ -36,7 +36,7 @@ DEFAULT_TIMESHIFT_MAX_DISK_MB: int = TIMESHIFT_MINUTES_TO_DISK_MB[DEFAULT_TIMESH
 
 ALLOWED_DOWNLOAD_CONCURRENT: tuple[int, ...] = (0, 1, 2, 3, 4, 5)
 DEFAULT_DOWNLOAD_MAX_CONCURRENT: int = 0
-ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS: tuple[int, ...] = (0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS: tuple[int, ...] = tuple(range(0, 101))
 DEFAULT_DOWNLOAD_SPEED_LIMIT_MBS: int = 0
 
 DEFAULT_SETTINGS: dict[str, str] = {
@@ -115,18 +115,14 @@ def normalize_download_speed_limit_mbs(
     *,
     default: int = DEFAULT_DOWNLOAD_SPEED_LIMIT_MBS,
 ) -> int:
-    """Normaliza o limite global de velocidade em MB/s (0=Ilimitado ou multiplos de 10 em 10..100)."""
+    """Normaliza o limite global de velocidade em MB/s (0=Ilimitado ou inteiro continuo em 1..100)."""
     try:
         raw = int(float(str(value).strip()))
     except (TypeError, ValueError):
         return default
-    if raw in ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS:
-        return raw
     if raw <= 0:
         return 0
-    clamped = max(10, min(100, raw))
-    rounded = int(round(clamped / 10.0) * 10)
-    return rounded if rounded in ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS else default
+    return max(1, min(100, raw))
 
 
 def normalize_buffer_secs(value: object, *, default: int = DEFAULT_BUFFER_SECS) -> int:
