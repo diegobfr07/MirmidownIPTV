@@ -1511,18 +1511,30 @@ body.player-active .views-host {
 }
 
 .cat-count {
-  min-width: 50px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: var(--radius-badge);
-  background: var(--purple-bright);
-  color: #FAF8FF;
-  font-size: 11px;
-  font-weight: 800;
+  min-width: 32px;
+  padding: 0 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   flex-shrink: 0;
+  transition: color 0.14s ease;
+}
+
+.cat-item:hover .cat-count {
+  color: var(--text-secondary);
+}
+
+.cat-item.active .cat-count {
+  color: var(--lilac-light);
+  font-weight: 700;
 }
 
 .catalog-content {

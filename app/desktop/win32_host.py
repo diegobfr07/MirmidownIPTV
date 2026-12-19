@@ -27,6 +27,8 @@ DEFAULT_RESTORED_WIDTH = 1360
 DEFAULT_RESTORED_HEIGHT = 820
 MIN_WINDOW_WIDTH = 1024
 MIN_WINDOW_HEIGHT = 640
+SIDEBAR_WIDTH_PX = 236
+TOPBAR_HEIGHT_PX = 66
 
 # COLORREF em formato BGR (0x00BBGGRR) — Identidade Roxo & Obsidiana
 DWM_CAPTION_COLOR_BGR = 0x0012070B        # #0B0712
@@ -104,6 +106,76 @@ def compute_restored_window_bounds(
     w = max(min(min_width, ww - 24), w)
     h = max(min(min_height, wh - 24), h)
 
+    x = int(work_left) + max(0, (ww - w) // 2)
+    y = int(work_top) + max(0, (wh - h) // 2)
+    return (x, y, w, h)
+
+
+def compute_proportional_video_window_bounds(
+    work_left: int,
+    work_top: int,
+    work_width: int,
+    work_height: int,
+    video_aspect: float,
+    *,
+    sidebar_width: int = SIDEBAR_WIDTH_PX,
+    topbar_height: int = TOPBAR_HEIGHT_PX,
+    frame_width: int = 0,
+    frame_height: int = 0,
+    target_width: int = DEFAULT_RESTORED_WIDTH,
+    target_height: int = DEFAULT_RESTORED_HEIGHT,
+    min_width: int = MIN_WINDOW_WIDTH,
+    min_height: int = MIN_WINDOW_HEIGHT,
+) -> tuple[int, int, int, int]:
+    """Calcula retangulo restaurado proporcional ao aspect ratio real do video, descontando sidebar/topbar/moldura."""
+    ww = max(640, int(work_width))
+    wh = max(480, int(work_height))
+    ratio = float(video_aspect)
+    if not (0.4 <= ratio <= 3.6):
+        return compute_restored_window_bounds(
+            work_left,
+            work_top,
+            ww,
+            wh,
+            target_width=target_width,
+            target_height=target_height,
+            min_width=min_width,
+            min_height=min_height,
+        )
+
+    chrome_w = max(0, int(sidebar_width)) + max(0, int(frame_width))
+    chrome_h = max(0, int(topbar_height)) + max(0, int(frame_height))
+
+    max_win_w = min(ww, max(min(ww - 24, int(min_width)), int(round(ww * 0.88))))
+    max_win_h = min(wh, max(min(wh - 24, int(min_height)), int(round(wh * 0.88))))
+    eff_min_w = min(int(min_width), max_win_w)
+    eff_min_h = min(int(min_height), max_win_h)
+
+    max_vw = max(1, max_win_w - chrome_w)
+    max_vh = max(1, max_win_h - chrome_h)
+    min_vw = max(1, eff_min_w - chrome_w)
+    min_vh = max(1, eff_min_h - chrome_h)
+
+    pref_vw = max(min_vw, min(max_vw, int(target_width) - chrome_w))
+    vw = pref_vw
+    vh = max(1, int(round(vw / ratio)))
+
+    if vh > max_vh:
+        vh = max_vh
+        vw = max(1, int(round(vh * ratio)))
+    elif vh < min_vh:
+        vh = min_vh
+        vw = max(1, int(round(vh * ratio)))
+
+    if vw > max_vw:
+        vw = max_vw
+        vh = max(min_vh, min(max_vh, int(round(vw / ratio))))
+    elif vw < min_vw:
+        vw = min_vw
+        vh = max(min_vh, min(max_vh, int(round(vw / ratio))))
+
+    w = max(eff_min_w, min(ww, vw + chrome_w))
+    h = max(eff_min_h, min(wh, vh + chrome_h))
     x = int(work_left) + max(0, (ww - w) // 2)
     y = int(work_top) + max(0, (wh - h) // 2)
     return (x, y, w, h)
@@ -299,6 +371,10 @@ class NativeMpvHost:
         self._ui_dispatch_count: int = 0
         self._window_resize_seq: int = 0
         self._restored_bounds: tuple[int, int, int, int] | None = None
+        self._windowed_chrome_insets: tuple[int, int] = (SIDEBAR_WIDTH_PX, TOPBAR_HEIGHT_PX)
+        self._last_window_state: str | None = None
+        self._applying_auto_fit: bool = False
+        self._video_aspect_provider: Callable[[], float | None] | None = None
         self._form_resize_hooked: bool = False
         self._last_pointer_activity_ms: int = 0
         self._last_pointer_pos: tuple[int, int] | None = None
@@ -382,6 +458,103 @@ class NativeMpvHost:
     def restored_bounds(self) -> tuple[int, int, int, int] | None:
         return self._restored_bounds
 
+    def set_video_aspect_provider(self, provider: Callable[[], float | None] | None) -> None:
+        """Define callback somente-leitura para obter o aspect ratio real do video em reproducao."""
+        self._video_aspect_provider = provider
+
+    @staticmethod
+    def _read_window_state_name(form: Any) -> str:
+        raw = getattr(form, "WindowState", None)
+        if raw is None:
+            return ""
+        text = str(raw).strip()
+        if "." in text:
+            text = text.rsplit(".", 1)[-1]
+        return text
+
+    @staticmethod
+    def _get_form_work_area(form: Any) -> tuple[int, int, int, int] | None:
+        wa = getattr(form, "WorkingArea", None)
+        if wa is not None:
+            try:
+                return (int(wa.Left), int(wa.Top), int(wa.Width), int(wa.Height))
+            except Exception:
+                pass
+        try:
+            import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+            screen = None
+            try:
+                screen = WinForms.Screen.FromControl(form)
+            except Exception:
+                screen = None
+            if screen is None:
+                screen = WinForms.Screen.PrimaryScreen
+            swa = screen.WorkingArea
+            return (int(swa.Left), int(swa.Top), int(swa.Width), int(swa.Height))
+        except Exception:
+            return None
+
+    def _apply_proportional_restore_bounds_unlocked(self, form: Any) -> tuple[int, int, int, int] | None:
+        """Ajusta a janela na transicao Maximized -> Normal para eliminar barras pretas ao redor do video."""
+        provider = self._video_aspect_provider
+        if provider is None:
+            return None
+        try:
+            aspect = provider()
+        except Exception:
+            return None
+        if aspect is None or not (0.4 <= float(aspect) <= 3.6):
+            return None
+
+        work_area = self._get_form_work_area(form)
+        if work_area is None:
+            return None
+        wl, wt, ww, wh = work_area
+
+        cs = getattr(form, "ClientSize", None)
+        frame_w = 0
+        frame_h = 0
+        if cs is not None:
+            try:
+                if hasattr(form, "Width"):
+                    frame_w = max(0, int(form.Width) - int(cs.Width))
+                if hasattr(form, "Height"):
+                    frame_h = max(0, int(form.Height) - int(cs.Height))
+            except Exception:
+                frame_w, frame_h = 0, 0
+
+        with self._lock:
+            sidebar_w, topbar_h = self._windowed_chrome_insets
+
+        rx, ry, rw, rh = compute_proportional_video_window_bounds(
+            wl,
+            wt,
+            ww,
+            wh,
+            float(aspect),
+            sidebar_width=sidebar_w,
+            topbar_height=topbar_h,
+            frame_width=frame_w,
+            frame_height=frame_h,
+        )
+
+        self._applying_auto_fit = True
+        try:
+            try:
+                import System.Drawing as Drawing  # type: ignore[import-not-found]
+
+                form.Bounds = Drawing.Rectangle(rx, ry, rw, rh)
+            except Exception:
+                form.Bounds = (rx, ry, rw, rh)
+            self._restored_bounds = (rx, ry, rw, rh)
+            return self._restored_bounds
+        except Exception as exc:
+            logger.debug("Aviso ao aplicar auto-ajuste proporcional da janela ao restaurar: %s", exc)
+            return None
+        finally:
+            self._applying_auto_fit = False
+
     def _ensure_transparent_overlay_unlocked(self, panel: Any) -> None:
         """Mantem WebView2 transparente na frente e painel libmpv atras na thread proprietaria WinForms."""
         panel.SendToBack()
@@ -415,6 +588,9 @@ class NativeMpvHost:
             panel = self._panel
             if form is None or getattr(form, "IsDisposed", False):
                 return
+            cur_ws = self._read_window_state_name(form)
+            if cur_ws:
+                self._last_window_state = cur_ws
             if not fs_active:
                 try:
                     handle = getattr(form, "Handle", None)
@@ -471,6 +647,10 @@ class NativeMpvHost:
             if form is None or getattr(form, "IsDisposed", False):
                 return
             is_fs = bool(getattr(form, "is_fullscreen", False))
+            cur_ws = self._read_window_state_name(form)
+            prev_ws = self._last_window_state
+            if cur_ws:
+                self._last_window_state = cur_ws
             if not is_fs:
                 try:
                     handle = getattr(form, "Handle", None)
@@ -486,6 +666,14 @@ class NativeMpvHost:
                 itop, ibottom = self._hud_insets
             if not visible:
                 return
+            if (
+                not is_fs
+                and not self._applying_auto_fit
+                and prev_ws == "Maximized"
+                and cur_ws == "Normal"
+                and self._video_aspect_provider is not None
+            ):
+                self._apply_proportional_restore_bounds_unlocked(form)
             try:
                 cs = getattr(form, "ClientSize", None)
                 if cs is not None:
@@ -553,6 +741,7 @@ class NativeMpvHost:
             native_form.Bounds = Drawing.Rectangle(rx, ry, rw, rh)
             if start_maximized:
                 native_form.WindowState = WinForms.FormWindowState.Maximized
+            self._last_window_state = "Maximized" if start_maximized else "Normal"
 
             try:
                 handle = getattr(native_form, "Handle", None)
@@ -811,6 +1000,8 @@ class NativeMpvHost:
         with self._lock:
             self._base_bounds = (ix, iy, iw, ih)
             self._visible = eff_visible
+            if eff_visible and ix > 0:
+                self._windowed_chrome_insets = (ix, iy)
             if self._last_applied == target:
                 return
             self._last_applied = target

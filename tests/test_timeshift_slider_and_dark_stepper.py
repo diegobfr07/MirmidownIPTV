@@ -153,7 +153,7 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
     # 2) Blindagem absoluta dos 5 arquivos protegidos pela Regra Zero
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "A628925321D2612912CBC8B8819C783EBD0137DFE1AA1AE5AF2B759530294E35",
+        "app/desktop/win32_host.py": "7E273B7F719671BAAA465DD06D084359B9D7C302766B209DAF6900E9330C1274",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",

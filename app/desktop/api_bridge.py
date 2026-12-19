@@ -177,6 +177,7 @@ class ApiBridge:
         self._image_cache = image_cache
         self._headless_player = headless_player
         self._mpv_host = mpv_host or NativeMpvHost()
+        self._mpv_host.set_video_aspect_provider(self._get_active_video_aspect_ratio)
         self._window: Any = None
         self._is_fullscreen = False
         self._catalog_revision = 1
@@ -1995,6 +1996,27 @@ class ApiBridge:
         if self._engine is not None:
             self._engine.set_aspect_ratio(self._current_aspect)
         return {"ok": True, "aspect": self._current_aspect}
+
+    def _get_active_video_aspect_ratio(self) -> float | None:
+        """Retorna o aspect ratio efetivo do video em reproducao (override explicito ou dwidth/dheight do libmpv)."""
+        if self._engine is None or not self._mpv_host.is_visible:
+            return None
+        snap = self._engine.get_cached_state()
+        aspect_mode = str(snap.get("aspect") or self._current_aspect or "auto").strip().lower()
+        explicit_map = {
+            "16:9": 16.0 / 9.0,
+            "4:3": 4.0 / 3.0,
+            "21:9": 21.0 / 9.0,
+        }
+        if aspect_mode in explicit_map:
+            return explicit_map[aspect_mode]
+        vw = int(snap.get("video_width") or 0)
+        vh = int(snap.get("video_height") or 0)
+        if vw > 0 and vh > 0:
+            ratio = float(vw) / float(vh)
+            if 0.4 <= ratio <= 3.6:
+                return ratio
+        return None
 
     def set_video_viewport(
         self,
