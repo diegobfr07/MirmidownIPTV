@@ -14,6 +14,7 @@
       my_list: 0,
       downloads: 0,
       lists: 0,
+      booster: 0,
       settings: 0,
     },
     catalog: {
@@ -52,6 +53,13 @@
     sourcesFilter: "all",
     sourcesQuery: "",
     sidebarCatalogCounts: { sourceId: null, revision: 0, live: 0, movie: 0, series: 0 },
+    boosterIncludeVpns: false,
+    boosterScanData: null,
+    boosterLastResult: null,
+    boosterDnsStatus: null,
+    boosterDnsLatency: null,
+    boosterBusy: false,
+    boosterDnsBusy: false,
     currentDetailContext: null,
     playerReturnContext: null,
   };
@@ -424,6 +432,7 @@
     my_list: "Buscar favoritos...",
     downloads: "Buscar downloads...",
     lists: "Buscar listas...",
+    booster: "Buscar",
     settings: "Buscar",
     help: "Buscar",
     detail: "Buscar",
@@ -1013,6 +1022,8 @@
         appState.sourcesExpanded = false;
       }
       await renderListsView();
+    } else if (section === "booster") {
+      await renderBoosterView();
     } else if (section === "settings") {
       await renderSettingsView();
     } else if (section === "help") {
@@ -3584,6 +3595,373 @@
       const gb = Math.round(timeshiftMinutesToDiskMbClient(norm) / 1024);
       hintEl.textContent = `Proteção interna automática de disco: até ${gb} GB (ajustado conforme a duração).`;
     }
+  }
+
+  /* =========================================================
+     VIEW: BOOSTER (DESEMPENHO, RAM, BLOATWARES, VPN OPCIONAL E DNS IPTV)
+     ========================================================= */
+  function fmtMb(mb) {
+    const val = Number(mb || 0);
+    if (val >= 1024) {
+      return `${(val / 1024).toFixed(1).replace(".", ",")} GB`;
+    }
+    return `${Math.round(val).toLocaleString("pt-BR")} MB`;
+  }
+
+  function formatBoosterLatency(ms) {
+    if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return "--";
+    return `${Math.round(Number(ms))} ms`;
+  }
+
+  function updateBoosterRamSection(ram) {
+    const textEl = document.getElementById("booster-ram-text");
+    const pctEl = document.getElementById("booster-ram-pct");
+    const fillEl = document.getElementById("booster-ram-fill");
+    if (!ram) return;
+    const pct = Math.max(0, Math.min(100, Number(ram.percent || 0)));
+    if (textEl) textEl.textContent = `${fmtMb(ram.used_mb)} / ${fmtMb(ram.total_mb)}`;
+    if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+    if (fillEl) {
+      fillEl.style.width = `${pct.toFixed(1)}%`;
+      fillEl.classList.toggle("is-high", pct >= 80);
+    }
+  }
+
+  function renderBoosterProcessList(scanData) {
+    const summaryEl = document.getElementById("booster-detected-summary");
+    const listEl = document.getElementById("booster-proc-list");
+    const vpnHintEl = document.getElementById("booster-vpn-hint");
+    const prioEl = document.getElementById("booster-priority-label");
+    if (!summaryEl || !listEl) return;
+
+    const procs = scanData?.processes || [];
+    const estMb = Number(scanData?.estimated_free_mb || 0);
+    if (!procs.length) {
+      summaryEl.textContent = "Nenhum app pesado ou bloatware detectado no momento. A limpeza de RAM ociosa e o reforço de prioridade continuam disponíveis.";
+      listEl.innerHTML = "";
+      listEl.classList.add("hidden");
+    } else {
+      summaryEl.textContent = `${fmtInt(procs.length)} processo(s) pronto(s) para encerrar (~${fmtMb(estMb)} recuperáveis)`;
+      listEl.classList.remove("hidden");
+      listEl.innerHTML = procs
+        .map((p) => `
+          <div class="booster-proc-row">
+            <div class="booster-proc-main">
+              <span class="booster-proc-name">${esc(p.display_name || p.name)}</span>
+              <span class="booster-proc-exe">${esc(p.name)}</span>
+            </div>
+            <span class="booster-proc-tag${p.is_vpn ? " is-vpn" : ""}">${esc(p.category || "")}</span>
+            <span class="booster-proc-ram">${fmtMb(p.ram_mb)}</span>
+          </div>
+        `)
+        .join("");
+    }
+
+    if (vpnHintEl) {
+      const vpnCnt = Number(scanData?.vpn_detected_count || 0);
+      if (vpnCnt > 0) {
+        vpnHintEl.textContent = appState.boosterIncludeVpns
+          ? `${fmtInt(vpnCnt)} VPN(s) em segundo plano incluída(s) no Booster.`
+          : `${fmtInt(vpnCnt)} VPN(s) detectada(s) em segundo plano (mantida(s) protegida(s) enquanto a opção estiver desligada).`;
+        vpnHintEl.classList.remove("hidden");
+      } else {
+        vpnHintEl.textContent = "Nenhuma VPN ativa detectada no momento.";
+        vpnHintEl.classList.remove("hidden");
+      }
+    }
+
+    if (prioEl) {
+      prioEl.textContent = scanData?.priority_boosted
+        ? "Prioridade do player: Acima do Normal (ativa)"
+        : "Prioridade do player: Normal";
+      prioEl.classList.toggle("is-active", Boolean(scanData?.priority_boosted));
+    }
+  }
+
+  function renderBoosterDnsCards() {
+    const status = appState.boosterDnsStatus || { adapter: "Não identificado", servers: [], active_preset: "auto" };
+    const bench = appState.boosterDnsLatency || { latencies: {}, fastest_preset: null };
+    const currentEl = document.getElementById("booster-dns-current");
+    if (currentEl) {
+      const srvText = status.servers && status.servers.length ? status.servers.join(" · ") : "Automático (DHCP)";
+      currentEl.textContent = `${status.adapter || "Adaptador"} — ${srvText}`;
+    }
+
+    const activePreset = status.active_preset || "auto";
+    const fastest = bench.fastest_preset || null;
+    const latencies = bench.latencies || {};
+
+    ["cloudflare", "google", "auto"].forEach((pid) => {
+      const card = document.querySelector(`.booster-dns-card[data-dns-card="${pid}"]`);
+      if (card) card.classList.toggle("is-active", activePreset === pid);
+      const latEl = document.getElementById(`dns-lat-${pid}`);
+      if (latEl) {
+        latEl.textContent = pid === "auto" ? "Padrão" : formatBoosterLatency(latencies[pid]);
+      }
+      const fastTag = document.getElementById(`dns-fast-${pid}`);
+      if (fastTag) {
+        fastTag.classList.toggle("hidden", fastest !== pid);
+      }
+      const btn = document.querySelector(`[data-apply-dns="${pid}"]`);
+      if (btn) {
+        btn.disabled = appState.boosterDnsBusy || activePreset === pid;
+        if (activePreset === pid) {
+          btn.textContent = "Em uso";
+        } else {
+          btn.textContent = pid === "auto" ? "Restaurar padrão" : "Aplicar";
+        }
+      }
+    });
+  }
+
+  async function refreshBoosterScan() {
+    if (!window.MirmidownApi.booster_scan) return;
+    try {
+      const scan = await window.MirmidownApi.booster_scan(Boolean(appState.boosterIncludeVpns));
+      appState.boosterScanData = scan;
+      updateBoosterRamSection(scan?.ram);
+      renderBoosterProcessList(scan);
+    } catch (err) {
+      showToast(`Erro ao escanear sistema: ${err?.message || err}`, "error");
+    }
+  }
+
+  async function runBoosterDnsBenchmark() {
+    if (!window.MirmidownApi.booster_benchmark_dns) return;
+    const btn = document.getElementById("btn-booster-dns-bench");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Testando...";
+    }
+    try {
+      const res = await window.MirmidownApi.booster_benchmark_dns();
+      appState.boosterDnsLatency = res;
+      renderBoosterDnsCards();
+    } catch (_err) {
+      // silencioso
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Testar latência";
+      }
+    }
+  }
+
+  async function renderBoosterView() {
+    const view = document.getElementById("view-booster");
+    if (!view) return;
+
+    const lastRes = appState.boosterLastResult;
+    const resultHtml = lastRes
+      ? `
+        <div id="booster-result-banner" class="booster-result-banner">
+          <span><strong>Booster concluído:</strong> ${fmtMb(lastRes.freed_mb)} liberado(s) · ${fmtInt(lastRes.closed_count)} processo(s) encerrado(s) · ${fmtInt(lastRes.thumbs_removed || 0)} miniatura(s) limpa(s)${lastRes.priority_boosted ? " · Prioridade elevada" : ""}.</span>
+        </div>`
+      : `<div id="booster-result-banner" class="booster-result-banner hidden"></div>`;
+
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Booster</h2>
+        <button type="button" class="booster-ghost-btn" id="btn-booster-scan">Reescanear</button>
+      </div>
+
+      <div class="booster-layout">
+        <section class="surface-card booster-panel" aria-label="Desempenho e Otimização">
+          <div class="booster-ram-head">
+            <div>
+              <h3 class="section-title" style="margin:0;">Desempenho e Memória RAM</h3>
+              <p class="booster-subtitle" id="booster-priority-label">Prioridade do player: Normal</p>
+            </div>
+            <div class="booster-ram-nums">
+              <span id="booster-ram-text" class="booster-ram-text">-- / --</span>
+              <span id="booster-ram-pct" class="booster-ram-pct">--%</span>
+            </div>
+          </div>
+
+          <div class="booster-ram-track">
+            <div id="booster-ram-fill" class="booster-ram-fill" style="width:0%;"></div>
+          </div>
+
+          <p class="booster-subtitle" id="booster-detected-summary">Analisando processos em segundo plano...</p>
+          <div id="booster-proc-list" class="booster-proc-list hidden"></div>
+
+          <div class="booster-actions-row">
+            <button type="button" class="btn btn-primary booster-cta-btn" id="btn-booster-activate">
+              <span class="btn-ico">${ico("rocket")}</span>
+              <span>Ativar Booster</span>
+            </button>
+            <span class="booster-safe-note">Windows, antivírus, WebView2 e o próprio player permanecem protegidos.</span>
+          </div>
+
+          ${resultHtml}
+        </section>
+
+        <section class="surface-card booster-panel" aria-label="Encerrar VPNs em segundo plano">
+          <label class="booster-toggle-row" for="booster-vpn-toggle">
+            <div class="booster-toggle-copy">
+              <span class="booster-toggle-title">Encerrar VPNs em segundo plano</span>
+              <span class="booster-toggle-desc">
+                Muitos instaladores gratuitos (como atualizadores de drivers) instalam VPNs sem você perceber, o que pode deixar a internet lenta ou bloquear canais de IPTV. Se você usa VPN propositalmente por privacidade, mantenha esta opção desligada.
+              </span>
+              <span id="booster-vpn-hint" class="booster-vpn-hint hidden"></span>
+            </div>
+            <span class="booster-switch">
+              <input type="checkbox" id="booster-vpn-toggle" ${appState.boosterIncludeVpns ? "checked" : ""} />
+              <span class="booster-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </section>
+
+        <section class="surface-card booster-panel" aria-label="DNS otimizado para IPTV">
+          <div class="booster-dns-head">
+            <div>
+              <h3 class="section-title" style="margin:0;">DNS otimizado para IPTV</h3>
+              <p class="booster-subtitle" id="booster-dns-current">Consultando adaptador de rede...</p>
+            </div>
+            <button type="button" class="booster-ghost-btn" id="btn-booster-dns-bench">Testar latência</button>
+          </div>
+
+          <p class="booster-dns-note">
+            Servidores rápidos e sem filtro de bloqueio para evitar falhas ao carregar listas IPTV. O Windows solicitará permissão de administrador (UAC) apenas ao aplicar ou restaurar.
+          </p>
+
+          <div class="booster-dns-grid">
+            <div class="booster-dns-card" data-dns-card="cloudflare">
+              <div class="booster-dns-card-top">
+                <span class="booster-dns-name">Cloudflare</span>
+                <span class="booster-dns-fastest hidden" id="dns-fast-cloudflare">Mais rápido</span>
+              </div>
+              <div class="booster-dns-ips">1.1.1.1 · 1.0.0.1</div>
+              <div class="booster-dns-card-bottom">
+                <span class="booster-dns-lat" id="dns-lat-cloudflare">--</span>
+                <button type="button" class="booster-ghost-btn booster-dns-apply" data-apply-dns="cloudflare">Aplicar</button>
+              </div>
+            </div>
+
+            <div class="booster-dns-card" data-dns-card="google">
+              <div class="booster-dns-card-top">
+                <span class="booster-dns-name">Google</span>
+                <span class="booster-dns-fastest hidden" id="dns-fast-google">Mais rápido</span>
+              </div>
+              <div class="booster-dns-ips">8.8.8.8 · 8.8.4.4</div>
+              <div class="booster-dns-card-bottom">
+                <span class="booster-dns-lat" id="dns-lat-google">--</span>
+                <button type="button" class="booster-ghost-btn booster-dns-apply" data-apply-dns="google">Aplicar</button>
+              </div>
+            </div>
+
+            <div class="booster-dns-card" data-dns-card="auto">
+              <div class="booster-dns-card-top">
+                <span class="booster-dns-name">Automático (DHCP)</span>
+              </div>
+              <div class="booster-dns-ips">Padrão da operadora</div>
+              <div class="booster-dns-card-bottom">
+                <span class="booster-dns-lat" id="dns-lat-auto">Padrão</span>
+                <button type="button" class="booster-ghost-btn booster-dns-apply" data-apply-dns="auto">Restaurar padrão</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="booster-dns-feedback" class="booster-dns-feedback hidden"></div>
+        </section>
+      </div>
+    `;
+
+    view.querySelector("#btn-booster-scan")?.addEventListener("click", () => {
+      refreshBoosterScan();
+    });
+
+    view.querySelector("#booster-vpn-toggle")?.addEventListener("change", (ev) => {
+      appState.boosterIncludeVpns = Boolean(ev.target.checked);
+      refreshBoosterScan();
+    });
+
+    view.querySelector("#btn-booster-activate")?.addEventListener("click", async () => {
+      if (appState.boosterBusy) return;
+      appState.boosterBusy = true;
+      const btn = view.querySelector("#btn-booster-activate");
+      const labelSpan = btn?.querySelector("span:last-child");
+      if (btn) btn.disabled = true;
+      if (labelSpan) labelSpan.textContent = "Otimizando...";
+      try {
+        const res = await window.MirmidownApi.booster_activate(Boolean(appState.boosterIncludeVpns));
+        appState.boosterLastResult = res;
+        const banner = view.querySelector("#booster-result-banner");
+        if (banner && res) {
+          banner.classList.remove("hidden");
+          banner.innerHTML = `<span><strong>Booster concluído:</strong> ${fmtMb(res.freed_mb)} liberado(s) · ${fmtInt(res.closed_count)} processo(s) encerrado(s) · ${fmtInt(res.thumbs_removed || 0)} miniatura(s) limpa(s)${res.priority_boosted ? " · Prioridade elevada" : ""}.</span>`;
+        }
+        showToast(`Booster concluído: ${fmtMb(res?.freed_mb || 0)} liberado(s).`, "success");
+        await refreshBoosterScan();
+      } catch (err) {
+        showToast(`Falha ao ativar Booster: ${err?.message || err}`, "error");
+      } finally {
+        appState.boosterBusy = false;
+        if (btn) btn.disabled = false;
+        if (labelSpan) labelSpan.textContent = "Ativar Booster";
+      }
+    });
+
+    view.querySelector("#btn-booster-dns-bench")?.addEventListener("click", () => {
+      runBoosterDnsBenchmark();
+    });
+
+    view.querySelectorAll("[data-apply-dns]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (appState.boosterDnsBusy) return;
+        const presetId = btn.getAttribute("data-apply-dns");
+        if (!presetId) return;
+        appState.boosterDnsBusy = true;
+        renderBoosterDnsCards();
+        const fb = view.querySelector("#booster-dns-feedback");
+        if (fb) {
+          fb.classList.add("hidden");
+          fb.classList.remove("is-error", "is-success");
+        }
+        try {
+          const res = await window.MirmidownApi.booster_apply_dns(presetId);
+          if (res?.dns_status) {
+            appState.boosterDnsStatus = res.dns_status;
+          }
+          if (fb) {
+            fb.textContent = res?.message || (res?.ok ? "DNS atualizado." : "Não foi possível alterar o DNS.");
+            fb.classList.remove("hidden");
+            fb.classList.add(res?.ok ? "is-success" : "is-error");
+          }
+          if (res?.ok) {
+            showToast(res.message || "DNS atualizado.", "success");
+          } else if (res?.uac_cancelled) {
+            showToast("Alteração de DNS cancelada (UAC recusado).", "info");
+          } else {
+            showToast(res?.message || "Falha ao alterar DNS.", "error");
+          }
+        } catch (err) {
+          if (fb) {
+            fb.textContent = `Erro ao aplicar DNS: ${err?.message || err}`;
+            fb.classList.remove("hidden");
+            fb.classList.add("is-error");
+          }
+        } finally {
+          appState.boosterDnsBusy = false;
+          renderBoosterDnsCards();
+        }
+      });
+    });
+
+    const [scanRes, dnsRes] = await Promise.all([
+      window.MirmidownApi.booster_scan?.(Boolean(appState.boosterIncludeVpns)).catch(() => null),
+      window.MirmidownApi.booster_get_dns_status?.().catch(() => null),
+    ]);
+    if (scanRes) {
+      appState.boosterScanData = scanRes;
+      updateBoosterRamSection(scanRes.ram);
+      renderBoosterProcessList(scanRes);
+    }
+    if (dnsRes) {
+      appState.boosterDnsStatus = dnsRes;
+    }
+    renderBoosterDnsCards();
+    runBoosterDnsBenchmark();
   }
 
   /* =========================================================

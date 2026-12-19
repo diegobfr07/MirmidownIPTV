@@ -594,7 +594,7 @@ def test_v3_help_tab_sidebar_navigation_and_humanized_content() -> None:
         data = json.loads(m.group(1))
         assert data["sidebarLabels"] == [
             "Início", "TV ao vivo", "Filmes", "Séries",
-            "Favoritos", "Downloads", "Listas", "Configurações", "Ajuda",
+            "Favoritos", "Downloads", "Listas", "Booster", "Configurações", "Ajuda",
         ]
         assert data["topbarHidden"] is False
         assert data["helpTitle"] == "Ajuda"
@@ -691,7 +691,7 @@ def test_v3_visual_obsidian_studio_sidebar_fit_gear_popover_and_help_layout() ->
         m = re.search(r'<pre id="VISUAL_V3_RESULT">(.*?)</pre>', dom, re.S)
         assert m, "VISUAL_V3_RESULT not found"
         data = json.loads(m.group(1))
-        assert data["navCount"] == 9
+        assert data["navCount"] == 10
         assert data["lastNavBottom"] <= data["cardTop"] + 1, f"Ultima aba sobrepoe card Fonte Ativa em 1024x640: {data}"
         assert data["cardBottom"] <= data["sidebarBottom"] + 1, f"Card Fonte Ativa cortado em 1024x640: {data}"
     finally:
@@ -1047,7 +1047,7 @@ def test_v3_transparent_webview_overlay_full_bleed_player_and_v2_sidebar_restora
         assert data["logoMaxHeight"] >= 140, f"Logo da sidebar ainda pequena: {data}"
         assert data["logoRenderedHeight"] >= 135, f"Logo real renderizado pequeno: {data}"
         assert "linear-gradient" in data["activeNavBgImage"], f"Destaque roxo vivo ausente no item ativo: {data}"
-        assert data["navCount"] == 9
+        assert data["navCount"] == 10
         assert data["lastNavBottom"] <= data["cardTop"] + 1, f"Abas sobrepondo Fonte Ativa em 1360x820: {data}"
         assert data["cardBottom"] <= data["sidebarBottom"] + 1, f"Fonte Ativa cortado em 1360x820: {data}"
     finally:

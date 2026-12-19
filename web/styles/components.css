@@ -4115,6 +4115,348 @@ input[type="number"]::-webkit-outer-spin-button {
   font-weight: 600;
 }
 
+/* =========================================================
+   Aba Booster (Desempenho, RAM, Bloatwares, VPN opcional e DNS IPTV)
+   ========================================================= */
+.booster-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.booster-panel {
+  border: none;
+  background: rgba(18, 12, 30, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.booster-ram-head,
+.booster-dns-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.booster-ram-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.booster-ram-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.booster-ram-pct {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--lilac-light);
+}
+
+.booster-ram-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.booster-ram-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6D28D9 0%, #A855F7 100%);
+  transition: width 0.28s ease;
+}
+
+.booster-ram-fill.is-high {
+  background: linear-gradient(90deg, #B45309 0%, #F59E0B 100%);
+}
+
+.booster-subtitle,
+.booster-dns-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+#booster-priority-label.is-active {
+  color: #86EFAC;
+}
+
+.booster-proc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.booster-proc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.booster-proc-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.booster-proc-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.booster-proc-exe {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.booster-proc-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lilac-light);
+  white-space: nowrap;
+}
+
+.booster-proc-tag.is-vpn {
+  color: #FCD34D;
+}
+
+.booster-proc-ram {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 68px;
+  text-align: right;
+}
+
+.booster-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.booster-cta-btn {
+  height: 40px;
+  padding: 0 22px;
+  font-weight: 700;
+}
+
+.booster-safe-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.booster-ghost-btn {
+  border: none;
+  background: transparent;
+  color: var(--lilac-light);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.14s ease, opacity 0.14s ease;
+}
+
+.booster-ghost-btn:hover:not(:disabled) {
+  color: #FFFFFF;
+}
+
+.booster-ghost-btn:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.72;
+}
+
+.booster-result-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.10);
+  color: #BBF7D0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.booster-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  cursor: pointer;
+}
+
+.booster-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.booster-toggle-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.booster-toggle-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.booster-vpn-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: #FCD34D;
+  margin-top: 2px;
+}
+
+.booster-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.booster-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.booster-switch-track {
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  position: relative;
+  transition: background 0.18s ease;
+}
+
+.booster-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FAF8FF;
+  transition: transform 0.18s ease;
+}
+
+.booster-switch input:checked + .booster-switch-track {
+  background: #8B5CF6;
+}
+
+.booster-switch input:checked + .booster-switch-track::after {
+  transform: translateX(18px);
+}
+
+.booster-dns-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.booster-dns-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: background 0.15s ease;
+}
+
+.booster-dns-card.is-active {
+  background: rgba(139, 92, 246, 0.14);
+}
+
+.booster-dns-card-top,
+.booster-dns-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.booster-dns-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.booster-dns-fastest {
+  font-size: 11px;
+  font-weight: 700;
+  color: #86EFAC;
+}
+
+.booster-dns-ips {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.booster-dns-lat {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.booster-dns-apply {
+  padding: 4px 6px;
+}
+
+.booster-dns-feedback {
+  font-size: 12.5px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.booster-dns-feedback.is-success {
+  background: rgba(34, 197, 94, 0.10);
+  color: #86EFAC;
+}
+
+.booster-dns-feedback.is-error {
+  background: rgba(239, 68, 68, 0.12);
+  color: #FCA5A5;
+}
+
+@media (max-width: 860px) {
+  .booster-dns-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .player-settings-popover {
     animation: none;

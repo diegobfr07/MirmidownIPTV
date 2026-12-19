@@ -44,6 +44,7 @@ from app.models.entities import (
     SourceType,
 )
 from app.repositories.media_repo import format_episode_code
+from app.services.booster_service import BoosterService
 from app.services.download_service import DownloadService, normalize_download_title
 from app.services.media_service import MediaService
 from app.services.metadata_service import MetadataService
@@ -188,6 +189,9 @@ class ApiBridge:
         self._metadata_service = MetadataService(
             media_service._media_repo,
             source_manager,
+        )
+        self._booster_service = BoosterService(
+            clear_thumb_cache_cb=self.clear_image_cache,
         )
         self._thumb_cache = ThumbCacheService(
             cache_dir=paths.data_dir / "thumbs_cache",
@@ -2377,6 +2381,24 @@ class ApiBridge:
 
     def get_playback_state(self) -> dict[str, Any]:
         return self.get_player_state()
+
+    # ------------------------------------------------------------------
+    # Aba Booster (otimizacao segura de RAM, bloatwares, VPN opcional e DNS IPTV)
+    # ------------------------------------------------------------------
+    def booster_scan(self, include_vpns: bool = False) -> dict[str, Any]:
+        return self._booster_service.scan(include_vpns=bool(include_vpns))
+
+    def booster_activate(self, include_vpns: bool = False) -> dict[str, Any]:
+        return self._booster_service.run_boost(include_vpns=bool(include_vpns))
+
+    def booster_get_dns_status(self) -> dict[str, Any]:
+        return self._booster_service.get_dns_status()
+
+    def booster_benchmark_dns(self) -> dict[str, Any]:
+        return self._booster_service.benchmark_dns()
+
+    def booster_apply_dns(self, preset_id: str) -> dict[str, Any]:
+        return self._booster_service.apply_dns(str(preset_id or ""))
 
     def shutdown(self) -> None:
         if self._cleaned_up:
