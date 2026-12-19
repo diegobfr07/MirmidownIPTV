@@ -55,6 +55,9 @@
     hideTimer: null,
     resizeObserver: null,
     tracksSig: "",
+    currentTracks: [],
+    settingsLevel: "main",
+    settingsSection: null,
     aspect: "auto",
     lastPlayArgs: null,
     lastPointerActivityMs: 0,
@@ -116,6 +119,11 @@
     els.nextEpProgressFill = document.getElementById("next-ep-progress-fill");
     els.nextEpPlayBtn = document.getElementById("next-ep-play-btn");
     els.nextEpCancelBtn = document.getElementById("next-ep-cancel-btn");
+    els.settingsWrap = document.getElementById("player-settings-wrap");
+    els.settingsBtn = document.getElementById("player-settings-btn");
+    els.settingsPopover = document.getElementById("player-settings-popover");
+    els.settingsMain = document.getElementById("player-settings-main");
+    els.settingsSub = document.getElementById("player-settings-sub");
   }
 
   async function syncViewport(force = false) {
@@ -143,6 +151,7 @@
 
   function normalizeSelectorKind(key) {
     const raw = String(key || "").trim().toLowerCase();
+    if (raw === "settings" || raw === "gear" || raw === "config" || raw === "engrenagem") return "settings";
     if (raw === "sub" || raw === "subtitle") return "subtitle";
     if (raw === "audio") return "audio";
     if (raw === "aspect") return "aspect";
@@ -156,6 +165,12 @@
 
   function syncTriggerOpenClasses(activeKind) {
     const normActive = activeKind ? normalizeSelectorKind(activeKind) : null;
+    if (els.settingsBtn) {
+      const gearOpen = normActive === "settings";
+      els.settingsBtn.classList.toggle("is-open", gearOpen);
+      els.settingsBtn.classList.toggle("open", gearOpen);
+      els.settingsBtn.setAttribute("aria-expanded", gearOpen ? "true" : "false");
+    }
     ["audio", "sub", "aspect"].forEach((domKey) => {
       const wrap = document.getElementById(`dropup-${domKey}`);
       if (!wrap) return;
@@ -169,12 +184,156 @@
     });
   }
 
+  function buildSettingsSections() {
+    const tracks = Array.isArray(state.currentTracks) ? state.currentTracks : [];
+    const subTracks = tracks.filter((t) => t.track_type === "sub");
+    const anySubSel = subTracks.some((t) => Boolean(t.selected));
+    let subCurrent = "Desativada";
+    const subItems = [{ label: "Desativada", value: "no", selected: !anySubSel }];
+    subTracks.forEach((tr) => {
+      const lbl = tr.label || `Legenda ${tr.track_id}`;
+      if (tr.selected) subCurrent = lbl;
+      subItems.push({ label: lbl, value: tr.track_id, selected: Boolean(tr.selected) });
+    });
+
+    const audioTracks = tracks.filter((t) => t.track_type === "audio");
+    let audioCurrent = "Padrão";
+    const audioItems = [];
+    if (audioTracks.length === 0) {
+      audioItems.push({ label: "Padrão", value: null, selected: true });
+    } else {
+      audioCurrent = audioTracks[0].label || `Áudio ${audioTracks[0].track_id}`;
+      audioTracks.forEach((tr) => {
+        const lbl = tr.label || `Faixa ${tr.track_id}`;
+        if (tr.selected) audioCurrent = lbl;
+        audioItems.push({ label: lbl, value: tr.track_id, selected: Boolean(tr.selected) });
+      });
+    }
+
+    const curAspect = ASPECT_OPTIONS.find((o) => o.value === state.aspect) || ASPECT_OPTIONS[0];
+    const aspectItems = ASPECT_OPTIONS.map((opt) => ({
+      label: opt.label,
+      value: opt.value,
+      selected: state.aspect === opt.value,
+    }));
+
+    return [
+      { key: "subtitle", label: "Legenda", icon: "subtitles", current: subCurrent, items: subItems },
+      { key: "audio", label: "Áudio", icon: "audio_track", current: audioCurrent, items: audioItems },
+      { key: "aspect", label: "Proporção", icon: "aspect_ratio", current: curAspect.label, items: aspectItems },
+    ];
+  }
+
+  function renderSettingsMain() {
+    if (!els.settingsMain || !els.settingsSub) return;
+    state.settingsLevel = "main";
+    state.settingsSection = null;
+    els.settingsMain.innerHTML = "";
+    els.settingsMain.children.length = 0;
+    els.settingsMain.classList.remove("hidden");
+    els.settingsSub.classList.add("hidden");
+
+    const sections = buildSettingsSections();
+    sections.forEach((sec) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "settings-menu-row";
+      row.setAttribute("role", "menuitem");
+      row.setAttribute("data-settings-section", sec.key);
+      row.innerHTML = `
+        <span class="settings-row-left">
+          <span class="settings-row-ico">${window.MirmidownIcons.get(sec.icon)}</span>
+          <span class="settings-row-label">${sec.label}</span>
+        </span>
+        <span class="settings-row-right">
+          <span class="settings-row-value">${sec.current}</span>
+          <span class="settings-row-chevron">${window.MirmidownIcons.get("chevron_right")}</span>
+        </span>
+      `;
+      row.addEventListener("click", (e) => {
+        if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        renderSettingsSub(sec.key);
+      });
+      els.settingsMain.appendChild(row);
+    });
+  }
+
+  function renderSettingsSub(sectionKey) {
+    if (!els.settingsMain || !els.settingsSub) return;
+    const sections = buildSettingsSections();
+    const sec = sections.find((s) => s.key === sectionKey);
+    if (!sec) {
+      renderSettingsMain();
+      return;
+    }
+    state.settingsLevel = "sub";
+    state.settingsSection = sec.key;
+    els.settingsSub.innerHTML = "";
+    els.settingsSub.children.length = 0;
+    els.settingsMain.classList.add("hidden");
+    els.settingsSub.classList.remove("hidden");
+
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "settings-sub-header";
+    backBtn.innerHTML = `
+      <span class="settings-back-ico">${window.MirmidownIcons.get("chevron_left")}</span>
+      <span>${sec.label}</span>
+    `;
+    backBtn.addEventListener("click", (e) => {
+      if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+      renderSettingsMain();
+    });
+    els.settingsSub.appendChild(backBtn);
+
+    sec.items.forEach((item) => {
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.className = "settings-sub-option" + (item.selected ? " selected" : "");
+      optBtn.setAttribute("role", "menuitemradio");
+      optBtn.setAttribute("aria-checked", item.selected ? "true" : "false");
+      optBtn.innerHTML = `
+        <span class="settings-check-slot">${item.selected ? window.MirmidownIcons.get("check") : ""}</span>
+        <span class="settings-option-label">${item.label}</span>
+      `;
+      optBtn.addEventListener("click", async (e) => {
+        if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        closeAllDropups(true);
+        if (sec.key === "subtitle") {
+          await window.MirmidownApi.set_subtitle_track(item.value);
+          state.tracksSig = "";
+        } else if (sec.key === "audio") {
+          if (item.value !== null && item.value !== undefined) {
+            await window.MirmidownApi.set_audio_track(item.value);
+            state.tracksSig = "";
+          }
+        } else if (sec.key === "aspect") {
+          state.aspect = item.value;
+          populateAspectDropup();
+          await window.MirmidownApi.set_aspect_ratio(item.value);
+        }
+      });
+      els.settingsSub.appendChild(optBtn);
+    });
+  }
+
   function closeAllDropups(alsoCloseNative = false) {
     const hadOpen = Boolean(state.openDropup || state.uiOpenKind || state.activeKind || state.nativePopupOpen);
     const prevKind = state.uiOpenKind || state.activeKind;
     state.openDropup = null;
     state.uiOpenKind = null;
     state.activeKind = null;
+    state.settingsLevel = "main";
+    state.settingsSection = null;
+    if (els.settingsPopover) {
+      els.settingsPopover.classList.add("hidden");
+    }
+    if (els.settingsMain) {
+      els.settingsMain.classList.remove("hidden");
+    }
+    if (els.settingsSub) {
+      els.settingsSub.classList.add("hidden");
+    }
     ["audio", "sub", "aspect"].forEach((key) => {
       const wrap = document.getElementById(`dropup-${key}`);
       const menu = document.getElementById(`dropup-menu-${key}`);
@@ -199,7 +358,9 @@
   }
 
   async function openDropupMenu(normKind, domKey, triggerEl) {
-    const btn = triggerEl || document.querySelector(`.dropup-trigger[data-dropup="${domKey}"]`);
+    const btn =
+      triggerEl ||
+      (normKind === "settings" ? els.settingsBtn : document.querySelector(`.dropup-trigger[data-dropup="${domKey}"]`));
     if (btn && window.MirmidownApi && typeof window.MirmidownApi.open_native_player_menu === "function") {
       const rect = btn.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
@@ -247,7 +408,38 @@
       return;
     }
 
-    // Fallback HTML dropup (ex.: modo headless sem WinForms)
+    // Fallback HTML translucido estilo YouTube para o menu da engrenagem
+    if (normKind === "settings" && els.settingsPopover) {
+      state.openDropup = "settings";
+      state.uiOpenKind = "settings";
+      state.activeKind = "settings";
+      renderSettingsMain();
+      els.settingsPopover.classList.remove("hidden");
+      syncTriggerOpenClasses("settings");
+      clearAutoHide();
+      if (window.MirmidownApi && typeof window.MirmidownApi.get_player_menu_options === "function") {
+        window.MirmidownApi.get_player_menu_options()
+          .then((opts) => {
+            if (!opts) return;
+            if (opts.tracks) populateTracks(opts.tracks);
+            if (opts.aspect && opts.aspect !== state.aspect) {
+              state.aspect = opts.aspect;
+              populateAspectDropup();
+            }
+            if (state.openDropup === "settings") {
+              if (state.settingsLevel === "sub" && state.settingsSection) {
+                renderSettingsSub(state.settingsSection);
+              } else {
+                renderSettingsMain();
+              }
+            }
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
+    // Fallback HTML dropup legado (ex.: modo headless sem WinForms)
     const wrap = document.getElementById(`dropup-${domKey}`);
     const menu = document.getElementById(`dropup-menu-${domKey}`);
     if (!wrap || !menu) return;
@@ -282,14 +474,17 @@
     const domKey = domKeyForKind(normKind);
     state.lastUiToggleAt = performance.now();
 
-    // Se este seletor ja esta aberto -> fecha em 1 clique imediatamente e gira setinha para cima sem quicar
+    // Se este seletor ja esta aberto -> fecha em 1 clique imediatamente sem quicar
     if (state.uiOpenKind === normKind) {
       state.uiOpenKind = null;
       state.activeKind = null;
       state.openDropup = null;
       state.nativePopupOpen = false;
+      state.settingsLevel = "main";
+      state.settingsSection = null;
       state.lastClosedKind = normKind;
       state.lastClosedAt = Date.now();
+      if (els.settingsPopover) els.settingsPopover.classList.add("hidden");
       ["audio", "sub", "aspect"].forEach((k) => {
         const m = document.getElementById(`dropup-menu-${k}`);
         if (m) m.classList.add("hidden");
@@ -302,10 +497,11 @@
       return;
     }
 
-    // Estava fechado ou outro seletor estava aberto -> abre imediatamente este seletor e gira setinha para baixo
+    // Estava fechado ou outro seletor estava aberto -> abre imediatamente este seletor
     state.uiOpenKind = normKind;
     state.activeKind = normKind;
     state.openDropup = null;
+    if (els.settingsPopover) els.settingsPopover.classList.add("hidden");
     ["audio", "sub", "aspect"].forEach((k) => {
       const m = document.getElementById(`dropup-menu-${k}`);
       if (m) m.classList.add("hidden");
@@ -342,6 +538,7 @@
     const sig = JSON.stringify(tracks || []);
     if (sig === state.tracksSig) return;
     state.tracksSig = sig;
+    state.currentTracks = Array.isArray(tracks) ? tracks : [];
 
     const audioTracks = (tracks || []).filter((t) => t.track_type === "audio");
     const subTracks = (tracks || []).filter((t) => t.track_type === "sub");
@@ -1298,7 +1495,7 @@
     updateResolutionBadge("", 0, 0);
     stopPolling();
     clearAutoHide();
-    closeAllDropups();
+    closeAllDropups(true);
     updateFullscreenUI(false);
     hideViewport();
     await window.MirmidownApi.stop_playback().catch(() => {});
@@ -1316,7 +1513,7 @@
 
     els.view.addEventListener("mousemove", () => showControls());
     els.view.addEventListener("click", (e) => {
-      if (!e.target.closest(".dropup") && performance.now() - state.lastUiToggleAt >= 120) {
+      if (!e.target.closest(".dropup") && !e.target.closest(".player-settings-wrap") && performance.now() - state.lastUiToggleAt >= 120) {
         closeAllDropups(true);
       }
       showControls();
@@ -1485,8 +1682,9 @@
       }
     });
 
-    // Dropups de Audio, Legenda e Proporcao: acao 100% deterministica em 1 clique via pointerdown/mousedown (click suprimido)
-    document.querySelectorAll(".dropup-trigger[data-dropup]").forEach((btn) => {
+    // Botao unico de engrenagem (Player 3.0 estilo YouTube) + fallback para dropups legados
+    const bindMenuTrigger = (btn, kindKey) => {
+      if (!btn) return;
       const onTriggerDown = (e) => {
         if (typeof e.button === "number" && e.button !== 0) return;
         const nowPerf = performance.now();
@@ -1498,7 +1696,7 @@
           return;
         }
         state.lastTriggerDownAt = nowPerf;
-        handleTriggerPress(btn.getAttribute("data-dropup"), btn, e);
+        handleTriggerPress(kindKey, btn, e);
       };
       btn.addEventListener("pointerdown", onTriggerDown);
       btn.addEventListener("mousedown", onTriggerDown);
@@ -1510,6 +1708,13 @@
           return;
         }
       });
+    };
+
+    if (els.settingsBtn) {
+      bindMenuTrigger(els.settingsBtn, "settings");
+    }
+    document.querySelectorAll(".dropup-trigger[data-dropup]").forEach((btn) => {
+      bindMenuTrigger(btn, btn.getAttribute("data-dropup"));
     });
 
     // ResizeObserver garante alinhamento pixel-perfect do HWND nativo do libmpv sem disparos redundantes
@@ -1585,6 +1790,11 @@
     closePlayer,
     isActive: () => state.active,
     getUiOpenKind: () => state.uiOpenKind,
+    getSettingsMenuState: () => ({
+      open: state.uiOpenKind === "settings",
+      level: state.settingsLevel,
+      section: state.settingsSection,
+    }),
     isLiveManualTimeshift: () => state.liveManualTimeshift,
     syncViewport,
     syncViewportBounds,

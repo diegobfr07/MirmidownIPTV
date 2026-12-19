@@ -228,36 +228,27 @@
               </div>
 
               <div class="player-right-controls">
-                <div class="dropup-group">
-                  <span class="dropup-label">Áudio:</span>
-                  <div class="dropup" id="dropup-audio">
-                    <button type="button" class="dropup-trigger" data-dropup="audio">
-                      <span class="dropup-value">Padrão</span>
-                      <span class="dropup-arrow" data-icon="chevron_up"></span>
-                    </button>
-                    <div class="dropup-menu hidden" id="dropup-menu-audio"></div>
-                  </div>
-                </div>
-
-                <div class="dropup-group">
-                  <span class="dropup-label">Legenda:</span>
-                  <div class="dropup" id="dropup-sub">
-                    <button type="button" class="dropup-trigger" data-dropup="sub">
-                      <span class="dropup-value">Desativada</span>
-                      <span class="dropup-arrow" data-icon="chevron_up"></span>
-                    </button>
-                    <div class="dropup-menu hidden" id="dropup-menu-sub"></div>
-                  </div>
-                </div>
-
-                <div class="dropup-group">
-                  <span class="dropup-label">Proporção:</span>
-                  <div class="dropup" id="dropup-aspect">
-                    <button type="button" class="dropup-trigger" data-dropup="aspect">
-                      <span class="dropup-value">Automático</span>
-                      <span class="dropup-arrow" data-icon="chevron_up"></span>
-                    </button>
-                    <div class="dropup-menu hidden" id="dropup-menu-aspect"></div>
+                <div class="player-settings-wrap" id="player-settings-wrap">
+                  <button
+                    id="player-settings-btn"
+                    type="button"
+                    class="btn btn-secondary btn-icon player-gear-btn"
+                    title="Configurações do player (Legenda, Áudio e Proporção)"
+                    aria-label="Configurações do player"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    data-settings-trigger="settings"
+                  >
+                    <span class="btn-ico player-gear-ico" data-icon="settings"></span>
+                  </button>
+                  <div
+                    id="player-settings-popover"
+                    class="player-settings-popover hidden"
+                    role="menu"
+                    aria-label="Configurações de reprodução"
+                  >
+                    <div id="player-settings-main" class="player-settings-panel"></div>
+                    <div id="player-settings-sub" class="player-settings-panel hidden"></div>
                   </div>
                 </div>
               </div>
