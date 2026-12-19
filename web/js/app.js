@@ -372,14 +372,16 @@
     const form = document.getElementById("global-search-form");
     const input = document.getElementById("global-search-input");
     const isSettings = section === "settings";
+    const isHelp = section === "help";
     const isDownloads = section === "downloads";
     const isLists = section === "lists";
+    const hideTopbar = isSettings || isHelp;
 
     if (topbar) {
-      topbar.classList.toggle("topbar-hidden", isSettings);
+      topbar.classList.toggle("topbar-hidden", hideTopbar);
     }
     if (form) {
-      form.classList.toggle("hidden", isSettings);
+      form.classList.toggle("hidden", hideTopbar);
     }
     if (input) {
       input.placeholder = isDownloads
@@ -951,6 +953,8 @@
       await renderListsView();
     } else if (section === "settings") {
       await renderSettingsView();
+    } else if (section === "help") {
+      renderHelpView();
     }
   }
 
@@ -3868,6 +3872,167 @@
   }
 
   /* =========================================================
+     VIEW: AJUDA (GUIA HUMANIZADO PARA USUARIOS LEIGOS)
+     ========================================================= */
+  function renderHelpView() {
+    const view = document.getElementById("view-help");
+    if (!view) return;
+    if (view.getAttribute("data-help-rendered") === "1") return;
+    view.setAttribute("data-help-rendered", "1");
+
+    view.innerHTML = `
+      <div class="page-header">
+        <div class="help-header-copy">
+          <h2 class="page-title"><span class="page-title-accent"></span>Ajuda</h2>
+          <p class="help-subtitle">Um guia direto para usar cada parte do Mirmidown IPTV sem complicação.</p>
+        </div>
+      </div>
+
+      <nav class="help-quick-nav" aria-label="Atalhos dos tópicos de ajuda">
+        <button type="button" class="help-pill" data-help-target="help-listas">Listas IPTV</button>
+        <button type="button" class="help-pill" data-help-target="help-navegacao">Busca e Favoritos</button>
+        <button type="button" class="help-pill" data-help-target="help-player">Player e Engrenagem</button>
+        <button type="button" class="help-pill" data-help-target="help-timeshift">Timeshift</button>
+        <button type="button" class="help-pill" data-help-target="help-downloads">Downloads</button>
+        <button type="button" class="help-pill" data-help-target="help-config">Configurações</button>
+        <button type="button" class="help-pill" data-help-target="help-atalhos">Atalhos</button>
+        <button type="button" class="help-pill" data-help-target="help-problemas">Solução rápida</button>
+      </nav>
+
+      <div class="help-grid">
+        <article id="help-listas" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="lists"></span>
+            <h3>Como colocar e trocar suas listas IPTV</h3>
+          </div>
+          <p>Para assistir a qualquer canal, filme ou série, você precisa carregar pelo menos uma lista na aba <strong>Listas</strong>. Existem três caminhos:</p>
+          <ul class="help-list">
+            <li><strong>Importar arquivo:</strong> escolha um arquivo <code>.m3u</code>, <code>.m3u8</code> ou <code>.txt</code> salvo no seu computador.</li>
+            <li><strong>Colar texto:</strong> copie links ou credenciais Xtream de uma mensagem e cole direto na caixa.</li>
+            <li><strong>Adicionar manual:</strong> informe nome, servidor, usuário e senha de uma lista específica.</li>
+          </ul>
+          <p>Quando você importa várias listas de uma vez, o programa testa todas automaticamente. Assim que encontra a primeira lista que funciona, ele já ativa e libera o catálogo para você começar a assistir, enquanto o resto continua sendo verificado em segundo plano.</p>
+          <p>Na tabela de <strong>Listas</strong>, a lista em uso fica sempre no topo. Para trocar para outra, clique no botão de reproduzir da linha desejada. Você também pode filtrar por listas brasileiras, listas grandes ou apenas listas válidas, e acompanhar o estado da lista atual no cartão <strong>Fonte Ativa</strong> no canto inferior esquerdo.</p>
+        </article>
+
+        <article id="help-navegacao" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="my_list"></span>
+            <h3>Navegação, busca e favoritos</h3>
+          </div>
+          <p>A tela <strong>Início</strong> mostra o último conteúdo que você assistiu e uma fila para continuar filmes e séries exatamente de onde parou. As abas <strong>TV ao vivo</strong>, <strong>Filmes</strong> e <strong>Séries</strong> dividem o catálogo por categorias na coluna da esquerda.</p>
+          <p>A barra de busca no topo se adapta à aba aberta. Nas telas de catálogo, ela procura canais, filmes e séries e já agrupa episódios dentro da série certa. Na aba <strong>Downloads</strong>, a mesma barra filtra apenas os vídeos salvos no seu computador.</p>
+          <p>Para guardar o que você assiste com frequência, clique na estrela de qualquer card, na tela de detalhes ou no topo do player. Tudo o que você marcar fica reunido na aba <strong>Favoritos</strong>.</p>
+        </article>
+
+        <article id="help-player" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="settings"></span>
+            <h3>Usando o Player e o menu da engrenagem</h3>
+          </div>
+          <p>Ao abrir um vídeo, os controles somem sozinhos depois de alguns segundos para não atrapalhar a imagem. Basta mexer o mouse para que eles apareçam de novo.</p>
+          <p>No canto inferior direito do player fica o botão de <strong>engrenagem</strong>. Clicando nele, abre um menu translúcido com três ajustes:</p>
+          <ul class="help-list">
+            <li><strong>Legenda:</strong> liga, troca o idioma ou desliga as legendas disponíveis no vídeo.</li>
+            <li><strong>Áudio:</strong> troca a faixa de som, útil para alternar entre dublado e original.</li>
+            <li><strong>Proporção:</strong> ajusta o formato da imagem (Automático, 16:9, 4:3, 21:9 ou Preencher tela, que remove faixas pretas sem cortar a legenda).</li>
+          </ul>
+          <p>Quando um episódio de série chega ao fim, aparece um aviso com contagem de 5 segundos para começar o próximo sozinho. Se preferir parar ali, clique em <strong>Cancelar</strong>.</p>
+        </article>
+
+        <article id="help-timeshift" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="live"></span>
+            <h3>Pausar e voltar TV ao vivo (Timeshift)</h3>
+          </div>
+          <p>Enquanto você assiste a um canal ao vivo, o Mirmidown grava os últimos minutos em uma pasta temporária do computador. Se precisar atender a porta ou pegar água, pode pausar a transmissão ou voltar na barra de tempo como se fosse um vídeo gravado.</p>
+          <p>Enquanto você estiver vendo um trecho atrasado, o botão <strong>Ao vivo</strong> no canto esquerdo da barra fica cinza e o relógio à direita mostra quantos minutos atrás você está. Clicou em <strong>Ao vivo</strong>, o canal volta na hora para o tempo real e a bolinha volta a ficar vermelha.</p>
+        </article>
+
+        <article id="help-downloads" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="downloads"></span>
+            <h3>Downloads para assistir offline</h3>
+          </div>
+          <p>Na página de detalhes de qualquer filme ou episódio de série, clique em <strong>Baixar</strong> para salvar o vídeo no computador. Na aba <strong>Downloads</strong>, você acompanha a barra de progresso, a velocidade atual e pode pausar, retomar ou cancelar cada item.</p>
+          <p>Depois que o download termina, dá para assistir direto pela aba <strong>Downloads</strong> mesmo sem internet, ou abrir a pasta onde o arquivo foi salvo.</p>
+        </article>
+
+        <article id="help-config" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="bolt"></span>
+            <h3>Configurações explicadas sem mistério</h3>
+          </div>
+          <p>Na aba <strong>Configurações</strong>, os ajustes vêm prontos para a maioria dos computadores, mas você pode mudar quando precisar:</p>
+          <ul class="help-list">
+            <li><strong>Aceleração de hardware (GPU):</strong> usa a placa de vídeo para deixar a reprodução mais leve. O modo <em>Automático seguro</em> costuma ser a melhor opção.</li>
+            <li><strong>Proporção padrão:</strong> define o formato inicial de todo vídeo que você abrir.</li>
+            <li><strong>Tentativas de reconexão e Cache de leitura:</strong> ajudam quando a internet oscila. Um cache um pouco maior dá mais folga contra travamentos, ao custo de esperar alguns segundos a mais para o canal abrir.</li>
+            <li><strong>Timeshift e duração:</strong> liga ou desliga o retrocesso na TV ao vivo e escolhe quantos minutos ficarão guardados em disco.</li>
+            <li><strong>Pasta de downloads e limites:</strong> escolhe onde salvar os filmes baixados, quantos baixam ao mesmo tempo e o teto de velocidade para não travar a internet da casa.</li>
+            <li><strong>Limpar cache de miniaturas:</strong> apaga capas salvas em disco para liberar espaço ou corrigir imagens que ficaram desatualizadas.</li>
+          </ul>
+        </article>
+
+        <article id="help-atalhos" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="play"></span>
+            <h3>Atalhos de teclado no Player</h3>
+          </div>
+          <table class="help-shortcuts-table">
+            <tbody>
+              <tr>
+                <td><kbd>Espaço</kbd></td>
+                <td>Pausa ou continua o vídeo</td>
+              </tr>
+              <tr>
+                <td><kbd>Seta esquerda</kbd> / <kbd>Seta direita</kbd></td>
+                <td>Volta ou avança 10 segundos</td>
+              </tr>
+              <tr>
+                <td><kbd>F</kbd> ou duplo clique no vídeo</td>
+                <td>Entra ou sai da tela cheia</td>
+              </tr>
+              <tr>
+                <td><kbd>M</kbd></td>
+                <td>Silencia ou volta o som</td>
+              </tr>
+              <tr>
+                <td><kbd>Esc</kbd></td>
+                <td>Fecha o menu aberto, sai da tela cheia ou fecha o player</td>
+              </tr>
+            </tbody>
+          </table>
+        </article>
+
+        <article id="help-problemas" class="help-card">
+          <div class="help-card-head">
+            <span class="help-card-ico" data-icon="help"></span>
+            <h3>Resolução rápida de problemas</h3>
+          </div>
+          <ul class="help-list">
+            <li><strong>O canal não abre ou trava muito:</strong> teste outra lista na aba <strong>Listas</strong> ou aumente um pouco o cache em <strong>Configurações</strong>. Se o cartão <strong>Fonte Ativa</strong> estiver em vermelho, a lista atual pode estar fora do ar.</li>
+            <li><strong>Sem som ou legenda errada:</strong> clique na engrenagem do player, entre em <strong>Áudio</strong> ou <strong>Legenda</strong> e escolha outra faixa.</li>
+            <li><strong>O download está lento ou dá erro ao baixar dois arquivos juntos:</strong> muitos provedores IPTV limitam cada conta a uma conexão por vez. Em <strong>Configurações</strong>, mude <strong>Downloads simultâneos</strong> para <code>1</code>.</li>
+            <li><strong>Não consigo voltar a TV ao vivo:</strong> confirme em <strong>Configurações</strong> se o <strong>Timeshift</strong> está ativado e aguarde pelo menos 5 segundos após abrir o canal para o buffer começar a acumular.</li>
+          </ul>
+        </article>
+      </div>
+    `;
+
+    window.MirmidownIcons.hydrate(view);
+    view.querySelectorAll(".help-pill[data-help-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-help-target");
+        const targetEl = targetId ? document.getElementById(targetId) : null;
+        if (targetEl && typeof targetEl.scrollIntoView === "function") {
+          targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+  }
+
+  /* =========================================================
      INICIALIZACAO GLOBAL
      ========================================================= */
   function bindShellEvents() {
@@ -3909,6 +4074,9 @@
       e.preventDefault();
       const q = searchInput?.value || "";
       if (appState.currentSection === "settings") {
+        return;
+      }
+      if (appState.currentSection === "help") {
         return;
       }
       if (appState.currentSection === "downloads") {

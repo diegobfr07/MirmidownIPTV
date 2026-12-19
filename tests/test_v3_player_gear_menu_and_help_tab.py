@@ -469,3 +469,136 @@ window.MirmidownPlayer.init();
     stderr = proc.stderr.decode("utf-8", errors="replace")
     assert proc.returncode == 0, f"Node v3 gear runtime failed:\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
     assert "V3_GEAR_RUNTIME_OK" in stdout
+
+
+def test_v3_help_tab_sidebar_navigation_and_humanized_content() -> None:
+    import json
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+
+    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (PROJECT_ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    # 1. Nova aba Ajuda na sidebar e view dedicada
+    assert 'data-section="help"' in html
+    assert '<span>Ajuda</span>' in html
+    assert 'id="view-help"' in html
+    assert "function renderHelpView()" in app_js
+
+    # Zero emojis Unicode
+    emoji_re = re.compile(r"[\U0001F1E0-\U0001FAFF\u2600-\u27BF]")
+    assert emoji_re.search(html) is None
+    assert emoji_re.search(app_js) is None
+
+    # 2. Teste real em Edge headless: 9 abas, topbar oculta em Ajuda, 8 blocos humanizados e preservacao de sync badge
+    edge_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    edge_bin = next((p for p in edge_candidates if p.exists()), None)
+    if edge_bin is None:
+        return
+
+    theme_css = (PROJECT_ROOT / "web" / "styles" / "theme.css").read_text(encoding="utf-8")
+    comp_css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
+    icons_js = (PROJECT_ROOT / "web" / "js" / "icons.js").read_text(encoding="utf-8")
+
+    inlined = re.sub(r'<link\s+rel="stylesheet"[^>]*>', "", html)
+    inlined = inlined.replace("</head>", f"<style>{theme_css}\n{comp_css}</style></head>")
+    inlined = re.sub(r'<script\s+src="[^"]+"></script>', "", inlined)
+
+    driver = """
+    <script>
+      window.MirmidownPlayer = { init() {}, isActive() { return false; }, closePlayer: async () => {} };
+      window.MirmidownApi = {
+        ready: Promise.resolve(),
+        get_bootstrap: async () => ({
+          revision: 1,
+          sources: [{ id: 1, name: "Lista BR", preferred_name: "Lista BR", is_active: true, last_status: "ok", item_count: 500 }],
+          active_source: { id: 1, name: "Lista BR", preferred_name: "Lista BR", is_active: true, last_status: "ok", item_count: 500 },
+          has_active_source: true,
+          sync_state: { running: true, source_id: 1, message: "Sincronizando..." },
+          batch_state: { running: false },
+          downloads_active_count: 0,
+        }),
+        list_sources: async () => [],
+        get_sync_status: async () => ({ running: true, source_id: 1, message: "Sincronizando..." }),
+        get_batch_import_status: async () => ({ running: false }),
+        get_playlist_analysis_status: async () => ({ running: false }),
+        get_boot_preload_status: async () => ({ ready: true, done: true, progress: 100, has_sources: true }),
+        start_boot_preload: async () => ({ ok: true }),
+        consume_boot_bundle: async () => null,
+        get_preloaded_catalog_bundle: async () => null,
+        demote_thumbnails: async () => ({ ok: true }),
+        get_home_data: async () => ({ active_source: null, counts: {}, continue_watching: [], favorites: [], featured: null }),
+        get_download_status_map: async () => ({ active_count: 0, has_active: false, by_item_id: {}, by_url: {}, by_title: {} }),
+      };
+    </script>
+    <script>""" + icons_js + "</script><script>" + app_js + """</script>
+    <script>
+      window.addEventListener("load", async () => {
+        try {
+          await new Promise((r) => setTimeout(r, 120));
+          const sidebarLabels = Array.from(document.querySelectorAll(".sidebar-nav .nav-btn")).map((b) =>
+            (b.querySelector("span:not(.nav-ico):not(.nav-badge)")?.textContent || "").trim()
+          );
+          await window.MirmidownApp.navigate("help");
+          const topbarHidden = document.getElementById("topbar")?.classList.contains("topbar-hidden") || false;
+          const helpView = document.getElementById("view-help");
+          const helpTitle = (helpView?.querySelector(".page-title")?.textContent || "").trim();
+          const cardCount = helpView ? helpView.querySelectorAll(".help-card").length : 0;
+          const textAll = helpView ? helpView.textContent : "";
+          const badgeText = document.getElementById("asc-status-text")?.textContent?.trim() || "";
+          const out = document.createElement("pre");
+          out.id = "HELP_TEST_RESULT";
+          out.textContent = JSON.stringify({
+            sidebarLabels,
+            topbarHidden,
+            helpTitle,
+            cardCount,
+            badgeText,
+            hasGearText: textAll.includes("engrenagem"),
+            hasTimeshiftText: textAll.includes("Timeshift"),
+            hasShortcuts: textAll.includes("Espaço"),
+          });
+          document.body.appendChild(out);
+        } catch (err) {
+          const out = document.createElement("pre");
+          out.id = "HELP_TEST_ERROR";
+          out.textContent = String(err && err.stack ? err.stack : err);
+          document.body.appendChild(out);
+        }
+      });
+    </script>
+    """
+    inlined = inlined.replace("</body>", driver + "</body>")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mirmidown_v3_help_"))
+    try:
+        p = tmp_dir / "help_probe.html"
+        p.write_text(inlined, encoding="utf-8")
+        proc = subprocess.run(
+            [str(edge_bin), "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp_dir / 'edge_p'}", "--window-size=1360,820", "--virtual-time-budget=4000", "--dump-dom", p.as_uri()],
+            capture_output=True,
+            timeout=25,
+        )
+        dom = proc.stdout.decode("utf-8", errors="replace")
+        err_m = re.search(r'<pre id="HELP_TEST_ERROR">(.*?)</pre>', dom, re.S)
+        assert not err_m, f"JS error in help probe: {err_m.group(1)}"
+        m = re.search(r'<pre id="HELP_TEST_RESULT">(.*?)</pre>', dom, re.S)
+        assert m, "HELP_TEST_RESULT not found"
+        data = json.loads(m.group(1))
+        assert data["sidebarLabels"] == [
+            "Início", "TV ao vivo", "Filmes", "Séries",
+            "Favoritos", "Downloads", "Listas", "Configurações", "Ajuda",
+        ]
+        assert data["topbarHidden"] is True
+        assert data["helpTitle"] == "Ajuda"
+        assert data["cardCount"] >= 8
+        assert data["hasGearText"] is True
+        assert data["hasTimeshiftText"] is True
+        assert data["hasShortcuts"] is True
+        assert data["badgeText"] == "SINCRONIZANDO"
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
