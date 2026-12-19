@@ -224,12 +224,40 @@
     ];
   }
 
+  function escHtml(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function clearEl(el) {
+    if (!el) return;
+    if (typeof el.replaceChildren === "function") {
+      el.replaceChildren();
+    } else {
+      el.innerHTML = "";
+    }
+  }
+
+  function refreshOpenSettingsPopover() {
+    if (state.openDropup !== "settings" || !els.settingsPopover || els.settingsPopover.classList.contains("hidden")) {
+      return;
+    }
+    if (state.settingsLevel === "sub" && state.settingsSection) {
+      renderSettingsSub(state.settingsSection);
+    } else {
+      renderSettingsMain();
+    }
+  }
+
   function renderSettingsMain() {
     if (!els.settingsMain || !els.settingsSub) return;
     state.settingsLevel = "main";
     state.settingsSection = null;
-    els.settingsMain.innerHTML = "";
-    els.settingsMain.children.length = 0;
+    clearEl(els.settingsMain);
     els.settingsMain.classList.remove("hidden");
     els.settingsSub.classList.add("hidden");
 
@@ -243,10 +271,10 @@
       row.innerHTML = `
         <span class="settings-row-left">
           <span class="settings-row-ico">${window.MirmidownIcons.get(sec.icon)}</span>
-          <span class="settings-row-label">${sec.label}</span>
+          <span class="settings-row-label">${escHtml(sec.label)}</span>
         </span>
         <span class="settings-row-right">
-          <span class="settings-row-value">${sec.current}</span>
+          <span class="settings-row-value">${escHtml(sec.current)}</span>
           <span class="settings-row-chevron">${window.MirmidownIcons.get("chevron_right")}</span>
         </span>
       `;
@@ -268,8 +296,7 @@
     }
     state.settingsLevel = "sub";
     state.settingsSection = sec.key;
-    els.settingsSub.innerHTML = "";
-    els.settingsSub.children.length = 0;
+    clearEl(els.settingsSub);
     els.settingsMain.classList.add("hidden");
     els.settingsSub.classList.remove("hidden");
 
@@ -278,7 +305,7 @@
     backBtn.className = "settings-sub-header";
     backBtn.innerHTML = `
       <span class="settings-back-ico">${window.MirmidownIcons.get("chevron_left")}</span>
-      <span>${sec.label}</span>
+      <span>${escHtml(sec.label)}</span>
     `;
     backBtn.addEventListener("click", (e) => {
       if (e && typeof e.stopPropagation === "function") e.stopPropagation();
@@ -294,7 +321,7 @@
       optBtn.setAttribute("aria-checked", item.selected ? "true" : "false");
       optBtn.innerHTML = `
         <span class="settings-check-slot">${item.selected ? window.MirmidownIcons.get("check") : ""}</span>
-        <span class="settings-option-label">${item.label}</span>
+        <span class="settings-option-label">${escHtml(item.label)}</span>
       `;
       optBtn.addEventListener("click", async (e) => {
         if (e && typeof e.stopPropagation === "function") e.stopPropagation();
@@ -341,7 +368,7 @@
       menu.classList.add("hidden");
     });
     syncTriggerOpenClasses(null);
-    if (alsoCloseNative) {
+    if (alsoCloseNative && hadOpen) {
       state.nativePopupOpen = false;
       state.lastUiToggleAt = performance.now();
       if (prevKind) {
@@ -469,7 +496,6 @@
       e.preventDefault();
       e.stopPropagation();
     }
-    state.suppressNextClick = true;
     const normKind = normalizeSelectorKind(key);
     const domKey = domKeyForKind(normKind);
     state.lastUiToggleAt = performance.now();
@@ -611,6 +637,8 @@
       });
       if (subVal) subVal.textContent = selectedSub;
     }
+
+    refreshOpenSettingsPopover();
   }
 
   function clearAutoHide() {
@@ -1123,7 +1151,8 @@
     }
     renderNextEpisodeCountdown();
 
-    // O episodio atual ja chegou ao fim (EOF); oculta apenas o HWND ocioso para garantir clique limpo no cartao HTML
+    // O episodio atual ja chegou ao fim (EOF); fecha menu aberto e oculta o HWND ocioso para clique limpo no cartao HTML
+    closeAllDropups(true);
     hideViewport();
     clearAutoHide();
     applyControlsVisibility(false);
@@ -1278,6 +1307,7 @@
       if (st.aspect && st.aspect !== state.aspect) {
         state.aspect = st.aspect;
         populateAspectDropup();
+        refreshOpenSettingsPopover();
       }
       if (Boolean(st.fullscreen) !== state.isFullscreen) {
         updateFullscreenUI(Boolean(st.fullscreen));
@@ -1402,6 +1432,7 @@
     state.renderedPausedState = null;
     state.renderedMutedState = null;
     state.tracksSig = "";
+    state.currentTracks = [];
     state.pollBaselineReady = false;
     state.lastViewportSig = "";
     state.manualStopRequested = false;
@@ -1428,7 +1459,7 @@
 
     updateFavButton();
     populateAspectDropup();
-    closeAllDropups();
+    closeAllDropups(true);
 
     if (window.MirmidownApp && window.MirmidownApp.activatePlayerView) {
       window.MirmidownApp.activatePlayerView();
@@ -1696,10 +1727,14 @@
           return;
         }
         state.lastTriggerDownAt = nowPerf;
+        state.suppressNextClick = true;
         handleTriggerPress(kindKey, btn, e);
       };
       btn.addEventListener("pointerdown", onTriggerDown);
       btn.addEventListener("mousedown", onTriggerDown);
+      btn.addEventListener("pointercancel", () => {
+        state.suppressNextClick = false;
+      });
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1707,6 +1742,7 @@
           state.suppressNextClick = false;
           return;
         }
+        handleTriggerPress(kindKey, btn, e);
       });
     };
 

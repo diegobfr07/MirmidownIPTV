@@ -1865,6 +1865,7 @@ class ApiBridge:
         else:
             resume = 0.0 if is_live else float(resume_position)
 
+        self.close_native_player_menu(clear_guard=True)
         self._current_item = item
         self._current_is_live = is_live
         self._last_history_save = time.monotonic()
@@ -1901,6 +1902,7 @@ class ApiBridge:
             category="Baixados",
             stream_url=str(p),
         )
+        self.close_native_player_menu(clear_guard=True)
         self._current_item = item
         self._current_is_live = False
         if self._engine is None:
@@ -1910,6 +1912,7 @@ class ApiBridge:
         return {"ok": True, "item": _serialize_item(item), "is_live": False}
 
     def stop_playback(self) -> dict[str, Any]:
+        self.close_native_player_menu(clear_guard=True)
         if self._engine is not None:
             if self._current_item is not None and self._current_item.source_id > 0:
                 self._enqueue_history_save(
@@ -2013,6 +2016,7 @@ class ApiBridge:
         return {"ok": True}
 
     def toggle_fullscreen(self, force: bool | None = None) -> dict[str, Any]:
+        self.close_native_player_menu(clear_guard=True)
         target = (not self._is_fullscreen) if force is None else bool(force)
         if target != self._is_fullscreen and self._window is not None:
             try:
@@ -2094,16 +2098,21 @@ class ApiBridge:
             {"key": "aspect", "label": "Proporção", "current_label": aspect_current, "items": aspect_items},
         ]
 
-    def close_native_player_menu(self, kind: str | None = None) -> dict[str, Any]:
+    def close_native_player_menu(self, kind: str | None = None, *, clear_guard: bool = False) -> dict[str, Any]:
         """Fecha o popup nativo do player imediatamente na thread WinForms e zera active_popup_kind de forma sincrona."""
         now = time.monotonic()
         with self._lock:
             norm = self._normalize_menu_kind(kind) if kind else self._active_menu_kind
             self._active_menu_kind = None
-            if norm:
+            if clear_guard:
+                self._last_closed_menu_kind = None
+                self._last_closed_menu_ts = 0.0
+            elif norm:
                 self._last_closed_menu_kind = norm
                 self._last_closed_menu_ts = now
         self._mpv_host.close_native_popup_menu()
+        if clear_guard:
+            self._mpv_host.clear_popup_closed_guard()
         return {"ok": True, "active_kind": None, "closed": True}
 
     def open_native_player_menu(

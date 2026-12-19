@@ -303,6 +303,8 @@ class NativeMpvHost:
         self._double_click_seq: int = 0
         self._active_popup_menu: Any = None
         self._active_settings_form: Any = None
+        self._popup_seq: int = 0
+        self._settings_fonts_cache: tuple[Any, Any, Any] | None = None
         self._popup_open: bool = False
         self._active_popup_kind: str | None = None
         self._last_closed_popup_kind: str | None = None
@@ -356,6 +358,8 @@ class NativeMpvHost:
     def notify_window_resized(self) -> None:
         """Registra redimensionamento/transicao Maximizar<->Restaurar e sincroniza painel na thread UI."""
         self._window_resize_seq += 1
+        if self._popup_open:
+            self.close_native_popup_menu()
         native_form = self._native_form
         if native_form is None:
             return
@@ -1121,7 +1125,14 @@ class NativeMpvHost:
         if sys.platform != "win32" or self._native_form is None:
             return False
 
+        with self._lock:
+            self._popup_seq += 1
+            req_seq = self._popup_seq
+
         def _open_menu() -> None:
+            with self._lock:
+                if self._popup_seq != req_seq:
+                    return
             native_form = self._native_form
             if native_form is None or getattr(native_form, "IsDisposed", False):
                 return
@@ -1229,10 +1240,18 @@ class NativeMpvHost:
         if sys.platform != "win32" or self._native_form is None:
             return False
 
+        with self._lock:
+            self._popup_seq += 1
+            req_seq = self._popup_seq
+
         def _open_settings_overlay() -> None:
+            with self._lock:
+                if self._popup_seq != req_seq:
+                    return
             native_form = self._native_form
             if native_form is None or getattr(native_form, "IsDisposed", False):
                 return
+            form: Any = None
             try:
                 import System.Drawing as Drawing  # type: ignore[import-not-found]
                 import System.Drawing.Drawing2D as Drawing2D  # type: ignore[import-not-found]
@@ -1267,9 +1286,13 @@ class NativeMpvHost:
                 text_secondary = Drawing.Color.FromArgb(182, 173, 206)           # #B6ADCE
                 divider_color = Drawing.Color.FromArgb(52, 38, 92)
 
-                font_title = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel)
-                font_regular = Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel)
-                font_value = Drawing.Font("Segoe UI", 12.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel)
+                if self._settings_fonts_cache is None:
+                    self._settings_fonts_cache = (
+                        Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel),
+                        Drawing.Font("Segoe UI", 13.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel),
+                        Drawing.Font("Segoe UI", 12.0, Drawing.FontStyle.Regular, Drawing.GraphicsUnit.Pixel),
+                    )
+                font_title, font_regular, font_value = self._settings_fonts_cache
 
                 menu_w = 276
                 row_h = 40
@@ -1309,6 +1332,7 @@ class NativeMpvHost:
                     "hovered_idx": -1,
                     "scroll_offset": 0,
                     "closed_fired": False,
+                    "closing": False,
                 }
 
                 def _compute_height() -> int:
@@ -1325,7 +1349,7 @@ class NativeMpvHost:
                     py = anchor_bottom_screen - h
                     try:
                         sb = WinForms.Screen.FromPoint(
-                            Drawing.Point(px + menu_w // 2, max(0, anchor_bottom_screen))
+                            Drawing.Point(px + menu_w // 2, anchor_bottom_screen)
                         ).Bounds
                         margin = 8
                         px = max(int(sb.Left) + margin, min(px, int(sb.Right) - menu_w - margin))
@@ -1349,13 +1373,16 @@ class NativeMpvHost:
                     if is_current:
                         self._active_settings_form = None
                         self.record_popup_closed(norm_kind)
-                    if on_closed is not None:
-                        try:
-                            on_closed()
-                        except Exception:
-                            pass
+                        if on_closed is not None:
+                            try:
+                                on_closed()
+                            except Exception:
+                                pass
 
                 def _close_overlay() -> None:
+                    if state_box["closing"]:
+                        return
+                    state_box["closing"] = True
                     _fire_closed_once()
                     try:
                         if not getattr(form, "IsDisposed", False):
@@ -1637,6 +1664,12 @@ class NativeMpvHost:
                 except Exception:
                     pass
             except Exception as exc:
+                if form is not None:
+                    try:
+                        if not getattr(form, "IsDisposed", False):
+                            form.Dispose()
+                    except Exception:
+                        pass
                 self.record_popup_closed(norm_kind)
                 logger.warning("Aviso ao exibir menu nativo translucido do player: %s", exc)
 
@@ -1644,6 +1677,7 @@ class NativeMpvHost:
 
     def close_native_popup_menu(self) -> None:
         with self._lock:
+            self._popup_seq += 1
             menu = self._active_popup_menu
             settings_form = self._active_settings_form
             cur_kind = self._active_popup_kind

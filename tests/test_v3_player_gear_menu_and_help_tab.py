@@ -294,6 +294,7 @@ function makeClassList(initial = []) {{
 
 function makeEl(id, initialClasses = [], attrs = {{}}) {{
   const listeners = {{}};
+  let _innerHTML = "";
   const el = {{
     id,
     tagName: "DIV",
@@ -301,7 +302,9 @@ function makeEl(id, initialClasses = [], attrs = {{}}) {{
     classList: makeClassList(initialClasses),
     attrs: {{ ...attrs }},
     textContent: "",
-    innerHTML: "",
+    get innerHTML() {{ return _innerHTML; }},
+    set innerHTML(v) {{ _innerHTML = String(v || ""); if (_innerHTML === "") el.children = []; }},
+    replaceChildren: (...nodes) => {{ el.children = [...nodes]; _innerHTML = ""; }},
     value: "0",
     disabled: false,
     children: [],
@@ -693,3 +696,217 @@ def test_v3_visual_obsidian_studio_sidebar_fit_gear_popover_and_help_layout() ->
         assert data["cardBottom"] <= data["sidebarBottom"] + 1, f"Card Fonte Ativa cortado em 1024x640: {data}"
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_v3_review_fixes_xss_media_switch_delayed_tracks_keyboard_and_popup_seq(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    # 1) Backend: stop_playback e toggle_fullscreen fecham overlay nativo; _popup_seq cancela open obsoleto
+    host = _FakeSettingsNativeHost()
+    db, bridge = _make_bridge(tmp_path, host=host)
+    try:
+        r1 = bridge.open_native_player_menu("settings", 1200, 700, 1140, 680, 1.0, 1180)
+        assert r1["opened"] is True and bridge._active_menu_kind == "settings"
+
+        bridge.stop_playback()
+        assert bridge._active_menu_kind is None
+        assert host.active_popup_kind is None
+
+        # Reabre e alterna fullscreen -> fecha menu nativo aberto
+        r2 = bridge.open_native_player_menu("settings", 1200, 700, 1140, 680, 1.0, 1180)
+        assert r2["opened"] is True
+        bridge.toggle_fullscreen(True)
+        assert bridge._active_menu_kind is None
+        assert host.active_popup_kind is None
+
+        # Verifica _popup_seq + cache de fontes + guarda de reentrancia no codigo-fonte de win32_host.py
+        win32_src = (PROJECT_ROOT / "app" / "desktop" / "win32_host.py").read_text(encoding="utf-8")
+        assert "_popup_seq" in win32_src
+        assert "_settings_fonts_cache" in win32_src
+        assert 'state_box["closing"]' in win32_src
+        assert "max(0, anchor_bottom_screen)" not in win32_src
+    finally:
+        bridge.shutdown()
+        db.close()
+
+    # 2) Frontend Node: XSS escaping em labels de faixas, refresh ao vivo de faixas atrasadas, Enter via teclado,
+    #    limpeza de currentTracks e close_native_player_menu em enterPlayerUI / startNextEpisodeCountdown, e zero children.length = 0
+    player_src = (PROJECT_ROOT / "web" / "js" / "player.js").read_text(encoding="utf-8")
+    assert "children.length = 0" not in player_src
+
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+
+    player_js_path = str(PROJECT_ROOT / "web" / "js" / "player.js").replace("\\", "\\\\")
+    harness = f"""
+const fs = require("fs");
+let nowPerf = 1000;
+global.performance = {{ now: () => nowPerf }};
+global.requestAnimationFrame = (cb) => cb();
+global.ResizeObserver = class {{ observe() {{}} disconnect() {{}} }};
+
+function makeClassList(initial = []) {{
+  const set = new Set(initial);
+  return {{
+    add: (...cls) => cls.forEach((c) => set.add(c)),
+    remove: (...cls) => cls.forEach((c) => set.delete(c)),
+    toggle: (c, force) => {{
+      if (force === undefined) {{ if (set.has(c)) set.delete(c); else set.add(c); }}
+      else if (force) set.add(c); else set.delete(c);
+    }},
+    contains: (c) => set.has(c),
+  }};
+}}
+
+function makeEl(id, initialClasses = []) {{
+  const listeners = {{}};
+  let _innerHTML = "";
+  const el = {{
+    id,
+    tagName: "DIV",
+    style: {{}},
+    classList: makeClassList(initialClasses),
+    attrs: {{}},
+    textContent: "",
+    value: "0",
+    disabled: false,
+    children: [],
+    get innerHTML() {{ return _innerHTML; }},
+    set innerHTML(v) {{ _innerHTML = String(v || ""); if (_innerHTML === "") el.children = []; }},
+    replaceChildren: (...nodes) => {{ el.children = [...nodes]; _innerHTML = ""; }},
+    getAttribute: (k) => (k in el.attrs ? el.attrs[k] : null),
+    setAttribute: (k, v) => {{ el.attrs[k] = String(v); }},
+    getBoundingClientRect: () => ({{ left: 1180, top: 710, right: 1220, bottom: 746, width: 40, height: 36 }}),
+    addEventListener: (ev, fn) => {{ (listeners[ev] ||= []).push(fn); }},
+    dispatch: (ev, extra = {{}}) => {{
+      const evt = {{ type: ev, button: 0, detail: 1, target: el, preventDefault() {{}}, stopPropagation() {{}}, ...extra }};
+      (listeners[ev] || []).forEach((fn) => fn(evt));
+    }},
+    closest: () => null,
+    querySelector: () => null,
+    appendChild: (c) => {{ el.children.push(c); return c; }},
+  }};
+  return el;
+}}
+
+const byId = {{}};
+const ids = [
+  "app-shell", "view-player", "player-header", "player-controls", "video-viewport",
+  "player-title", "player-live-badge", "player-resolution-badge", "player-status-bar", "player-status-msg",
+  "player-retry-btn", "player-back-btn", "player-fav-btn", "player-fs-btn",
+  "player-elapsed", "player-duration", "player-seek-slider", "player-ts-buf",
+  "btn-back-to-live", "player-play-pause-btn", "player-seek-back-btn",
+  "player-seek-fwd-btn", "player-stop-btn", "player-mute-btn", "player-volume-slider",
+  "next-episode-card", "next-ep-badge", "next-ep-code", "next-ep-title",
+  "next-ep-progress-fill", "next-ep-play-btn", "next-ep-cancel-btn",
+  "player-settings-wrap", "player-settings-btn", "player-settings-popover",
+  "player-settings-main", "player-settings-sub"
+];
+ids.forEach((id) => {{ byId[id] = makeEl(id); }});
+byId["player-settings-popover"].classList.add("hidden");
+byId["player-settings-sub"].classList.add("hidden");
+
+global.document = {{
+  getElementById: (id) => byId[id] || null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: (tag) => {{ const e = makeEl("dyn"); e.tagName = String(tag || "DIV").toUpperCase(); return e; }},
+  addEventListener: () => {{}},
+  activeElement: null,
+  fullscreenElement: null,
+}};
+
+let pollCallback = null;
+global.setInterval = (fn) => {{ pollCallback = fn; return 1; }};
+global.clearInterval = () => {{}};
+
+let mockTracks = [];
+const closeNativeCalls = [];
+global.window = {{
+  devicePixelRatio: 1,
+  screenX: 0,
+  screenY: 0,
+  addEventListener: () => {{}},
+  MirmidownIcons: {{ get: (k) => `<svg data-k="${{k}}"></svg>` }},
+  MirmidownApp: {{ activatePlayerView: () => {{}}, showToast: () => {{}} }},
+  MirmidownApi: {{
+    set_video_viewport: async () => ({{ ok: true }}),
+    play_item: async (id) => ({{ ok: true, is_live: false, item: {{ id, title: "Item " + id, media_type: "series" }} }}),
+    stop_playback: async () => ({{ ok: true }}),
+    open_native_player_menu: async () => ({{ ok: true, native: false, opened: false, toggled_closed: false, active_kind: null }}),
+    close_native_player_menu: async (kind) => {{ closeNativeCalls.push(kind); return {{ ok: true, closed: true, active_kind: null }}; }},
+    get_player_menu_options: async () => ({{ tracks: mockTracks, aspect: "auto" }}),
+    get_player_state: async () => ({{
+      state: "playing", core_idle: false, position: 10, duration: 120, seekable: true,
+      paused: false, muted: false, volume: 80, tracks: mockTracks, aspect: "auto",
+      native_popup_open: false, active_menu_kind: null,
+    }}),
+  }},
+}};
+
+eval(fs.readFileSync("{player_js_path}", "utf8"));
+window.MirmidownPlayer.init();
+
+(async () => {{
+  await window.MirmidownPlayer.openItem(1, "series");
+  await pollCallback();
+
+  const btn = byId["player-settings-btn"];
+  const mainList = byId["player-settings-main"];
+  const subList = byId["player-settings-sub"];
+
+  // 1) Ativacao por teclado (click puro com detail=0, sem pointerdown anterior) deve abrir o menu!
+  nowPerf = 2000;
+  btn.dispatch("click", {{ detail: 0 }});
+  await Promise.resolve();
+  await Promise.resolve();
+  if (window.MirmidownPlayer.getUiOpenKind() !== "settings") throw new Error("Keyboard click must open settings menu");
+
+  // 2) Faixas chegam com atraso contendo payload XSS -> popover aberto DEVE atualizar ao vivo e ESCAPAR HTML!
+  mockTracks = [
+    {{ track_id: 1, track_type: "sub", label: '<img src=x onerror="alert(1)">PT', selected: true }},
+    {{ track_id: 2, track_type: "audio", label: '<b>Dublado</b>', selected: true }},
+  ];
+  await pollCallback();
+
+  const mainSerialized = mainList.children.map((c) => c.innerHTML).join("\\n");
+  if (mainSerialized.includes("<img") || mainSerialized.includes("<b>")) {{
+    throw new Error("XSS unescaped in main menu: " + mainSerialized);
+  }}
+  if (!mainSerialized.includes("&lt;img") && !mainList.children.some((c) => JSON.stringify(c).includes("<img"))) {{
+    throw new Error("Delayed tracks did not refresh open main settings menu: " + mainSerialized);
+  }}
+
+  // Entra no submenu Legenda e valida XSS escapado no submenu tambem
+  mainList.children[0].dispatch("click");
+  const subSerialized = subList.children.map((c) => c.innerHTML).join("\\n");
+  if (subSerialized.includes("<img")) throw new Error("XSS unescaped in submenu: " + subSerialized);
+
+  // 3) startNextEpisodeCountdown fecha overlay nativo
+  const beforeClose = closeNativeCalls.length;
+  window.MirmidownPlayer.startNextEpisodeCountdown({{ id: 2, title: "Ep 2", season_number: 1, episode_number: 2 }});
+  if (closeNativeCalls.length <= beforeClose) throw new Error("startNextEpisodeCountdown must close native menu");
+
+  // 4) Trocar de midia (openItem(2)) limpa currentTracks obsoletos e fecha menu nativo
+  mockTracks = [];
+  await window.MirmidownPlayer.openItem(2, "series");
+  nowPerf = 5000;
+  btn.dispatch("click", {{ detail: 0 }});
+  await Promise.resolve();
+  await Promise.resolve();
+  const afterSwitchMain = mainList.children.map((c) => c.innerHTML + JSON.stringify(c.children)).join("\\n");
+  if (afterSwitchMain.includes("Dublado")) throw new Error("Stale tracks leaked across openItem()");
+
+  console.log("V3_REVIEW_FIXES_OK");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+    proc = subprocess.run([node_bin, "-e", harness], capture_output=True)
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    stderr = proc.stderr.decode("utf-8", errors="replace")
+    assert proc.returncode == 0, f"Review fixes Node test failed:\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
+    assert "V3_REVIEW_FIXES_OK" in stdout
