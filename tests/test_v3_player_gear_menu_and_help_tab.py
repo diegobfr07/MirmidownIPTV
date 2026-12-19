@@ -602,3 +602,94 @@ def test_v3_help_tab_sidebar_navigation_and_humanized_content() -> None:
         assert data["badgeText"] == "SINCRONIZANDO"
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_v3_visual_obsidian_studio_sidebar_fit_gear_popover_and_help_layout() -> None:
+    import json
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+
+    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    theme_css = (PROJECT_ROOT / "web" / "styles" / "theme.css").read_text(encoding="utf-8")
+    comp_css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
+
+    # 1. Identidade 3.0 limpa (sem orbitas animadas exageradas)
+    assert "<title>Mirmidown IPTV 3.0</title>" in html
+    assert "orbFloat1" not in theme_css
+    assert "orbFloat2" not in theme_css
+    assert ".ambient-orb" not in html
+
+    # 2. Estilos do botao de engrenagem, menu translucido e aba Ajuda
+    assert ".player-gear-btn.is-open" in comp_css
+    assert "rotate(45deg)" in comp_css
+    assert ".player-settings-popover" in comp_css
+    assert "backdrop-filter:" in comp_css
+    assert ".help-grid" in comp_css
+    assert ".help-card" in comp_css
+    assert ".help-shortcuts-table" in comp_css
+    assert "prefers-reduced-motion: reduce" in comp_css
+
+    # Zero emojis Unicode
+    emoji_re = re.compile(r"[\U0001F1E0-\U0001FAFF\u2600-\u27BF]")
+    assert emoji_re.search(theme_css) is None
+    assert emoji_re.search(comp_css) is None
+
+    # 3. Verificacao geometrica real em 1024x640 (altura minima da janela): 9 abas + card FONTE ATIVA cabem sem corte
+    edge_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    edge_bin = next((p for p in edge_candidates if p.exists()), None)
+    if edge_bin is None:
+        return
+
+    icons_js = (PROJECT_ROOT / "web" / "js" / "icons.js").read_text(encoding="utf-8")
+    inlined = re.sub(r'<link\s+rel="stylesheet"[^>]*>', "", html)
+    inlined = inlined.replace("</head>", f"<style>{theme_css}\n{comp_css}</style></head>")
+    inlined = re.sub(r'<script\s+src="[^"]+"></script>', "", inlined)
+
+    probe = """
+    <script>""" + icons_js + """</script>
+    <script>
+      window.addEventListener("load", () => {
+        window.MirmidownIcons.hydrate(document);
+        const splash = document.getElementById("boot-splash");
+        if (splash) splash.style.display = "none";
+        const sb = document.getElementById("sidebar").getBoundingClientRect();
+        const card = document.getElementById("active-source-card").getBoundingClientRect();
+        const navBtns = Array.from(document.querySelectorAll(".sidebar-nav .nav-btn"));
+        const lastNav = navBtns[navBtns.length - 1].getBoundingClientRect();
+        const out = document.createElement("pre");
+        out.id = "VISUAL_V3_RESULT";
+        out.textContent = JSON.stringify({
+          navCount: navBtns.length,
+          sidebarBottom: Math.round(sb.bottom),
+          cardBottom: Math.round(card.bottom),
+          lastNavBottom: Math.round(lastNav.bottom),
+          cardTop: Math.round(card.top),
+        });
+        document.body.appendChild(out);
+      });
+    </script>
+    """
+    inlined = inlined.replace("</body>", probe + "</body>")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mirmidown_v3_vis_"))
+    try:
+        p = tmp_dir / "vis_probe.html"
+        p.write_text(inlined, encoding="utf-8")
+        proc = subprocess.run(
+            [str(edge_bin), "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp_dir / 'edge_p'}", "--window-size=1024,640", "--virtual-time-budget=2000", "--dump-dom", p.as_uri()],
+            capture_output=True,
+            timeout=25,
+        )
+        dom = proc.stdout.decode("utf-8", errors="replace")
+        m = re.search(r'<pre id="VISUAL_V3_RESULT">(.*?)</pre>', dom, re.S)
+        assert m, "VISUAL_V3_RESULT not found"
+        data = json.loads(m.group(1))
+        assert data["navCount"] == 9
+        assert data["lastNavBottom"] <= data["cardTop"] + 1, f"Ultima aba sobrepoe card Fonte Ativa em 1024x640: {data}"
+        assert data["cardBottom"] <= data["sidebarBottom"] + 1, f"Card Fonte Ativa cortado em 1024x640: {data}"
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)

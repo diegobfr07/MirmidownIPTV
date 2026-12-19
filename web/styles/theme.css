@@ -1,43 +1,45 @@
-/* Identidade Visual Mirmidown IPTV 2.0 — Roxo & Preto Obsidiana com Glassmorphism GPU */
+/* Identidade Visual Mirmidown IPTV 3.0 — Obsidian Studio (Limpo, Profissional e Sutil) */
 
 :root {
-  --bg-canvas: #07050A;
-  --bg-sidebar: rgba(11, 7, 18, 0.80);
-  --bg-surface: #120C1C;
-  --bg-glass: rgba(18, 12, 28, 0.72);
-  --bg-glass-strong: rgba(18, 12, 28, 0.88);
-  --bg-elevated: #1B1229;
-  --bg-hover: rgba(124, 58, 237, 0.18);
+  --bg-canvas: #09090D;
+  --bg-sidebar: rgba(14, 14, 21, 0.94);
+  --bg-surface: #111118;
+  --bg-glass: rgba(20, 20, 30, 0.78);
+  --bg-glass-strong: rgba(17, 17, 26, 0.92);
+  --bg-elevated: #1A1A26;
+  --bg-hover: rgba(139, 92, 246, 0.12);
 
-  --border-subtle: 1px solid rgba(168, 85, 247, 0.28);
-  --border-bright: 1px solid #A855F7;
+  --border-subtle: 1px solid rgba(255, 255, 255, 0.08);
+  --border-hover: 1px solid rgba(255, 255, 255, 0.16);
+  --border-bright: 1px solid rgba(139, 92, 246, 0.52);
   --border-lilac: 1px solid #C084FC;
 
   --purple-deep: #5B21B6;
   --purple: #7C3AED;
-  --purple-bright: #A855F7;
-  --lilac: #C084FC;
+  --purple-bright: #8B5CF6;
+  --lilac: #A78BFA;
   --lilac-light: #E9D5FF;
-  --grad-primary: linear-gradient(90deg, #5B21B6 0%, #7C3AED 55%, #A855F7 100%);
-  --grad-primary-hover: linear-gradient(90deg, #6D28D9 0%, #8B5CF6 55%, #C084FC 100%);
+  --grad-primary: linear-gradient(135deg, #6D28D9 0%, #7C3AED 55%, #8B5CF6 100%);
+  --grad-primary-hover: linear-gradient(135deg, #7C3AED 0%, #8B5CF6 55%, #A78BFA 100%);
 
   --success: #15803D;
   --success-light: #4ADE80;
   --danger: #B91C1C;
   --danger-light: #F87171;
-  --pending: #2D1F42;
+  --pending: #252236;
 
-  --text-primary: #FAF8FF;
-  --text-secondary: #C4B5D9;
-  --text-muted: #8B7CA3;
+  --text-primary: #F6F5FA;
+  --text-secondary: #B4B0C8;
+  --text-muted: #7F7B94;
 
-  --radius-panel: 12px;
-  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-control: 10px;
   --radius-badge: 6px;
 
-  --blur-glass: blur(18px);
-  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --shadow-glow: 0 0 24px rgba(124, 58, 237, 0.28);
+  --blur-glass: blur(16px);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-glow: 0 2px 12px rgba(124, 58, 237, 0.18);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --font-sans: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
@@ -55,7 +57,7 @@ html, body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -68,64 +70,23 @@ input, textarea {
   display: none !important;
 }
 
-/* Fundo obsidiana com iluminacao radial roxa/violeta animada por GPU */
+/* Fundo obsidiana limpo com iluminacao estatica ultra-sutil (zero animacao infinita) */
 .ambient-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: var(--bg-canvas);
-}
-
-.ambient-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.45;
-  will-change: transform;
-}
-
-.orb-1 {
-  width: 560px;
-  height: 560px;
-  left: -120px;
-  bottom: -180px;
-  background: radial-gradient(circle, rgba(124, 58, 237, 0.55) 0%, rgba(91, 33, 182, 0.16) 55%, transparent 75%);
-  animation: orbFloat1 18s ease-in-out infinite alternate;
-}
-
-.orb-2 {
-  width: 500px;
-  height: 500px;
-  right: -110px;
-  top: -150px;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.42) 0%, rgba(109, 40, 217, 0.12) 58%, transparent 78%);
-  animation: orbFloat2 22s ease-in-out infinite alternate;
-}
-
-.ambient-lines {
-  position: absolute;
-  inset: 0;
   background:
-    linear-gradient(125deg, transparent 42%, rgba(168, 85, 247, 0.06) 50%, transparent 58%),
-    linear-gradient(132deg, transparent 62%, rgba(124, 58, 237, 0.05) 70%, transparent 78%);
+    radial-gradient(900px 460px at 18% -8%, rgba(124, 58, 237, 0.12) 0%, transparent 70%),
+    radial-gradient(640px 420px at 92% 8%, rgba(91, 33, 182, 0.07) 0%, transparent 68%),
+    var(--bg-canvas);
 }
 
-@keyframes orbFloat1 {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(45px, -30px) scale(1.08); }
-}
-
-@keyframes orbFloat2 {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(-40px, 35px) scale(1.06); }
-}
-
-/* Scrollbars elegantes */
+/* Scrollbars discretas e precisas */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -133,10 +94,10 @@ input, textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(168, 85, 247, 0.32);
-  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--purple-bright);
+  background: rgba(167, 139, 250, 0.45);
 }
