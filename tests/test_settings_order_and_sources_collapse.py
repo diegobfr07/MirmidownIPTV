@@ -102,7 +102,7 @@ def test_settings_preferences_before_sources_contracts_and_shielding() -> None:
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-        "app/desktop/api_bridge.py": "E22CC8907B9CA2CBBFE393A6E5AE265C8B0EE6919FFF5829F23467C52C4F7FDB",
+        "app/desktop/api_bridge.py": "D806590F0ACBBFB4B28081E54707E045569A2259CC9FF9FD26802765DF6B53AA",
         "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
     }
     for rel, sha in expected_shielded.items():

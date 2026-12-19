@@ -48,6 +48,7 @@ from app.services.booster_service import BoosterService
 from app.services.download_service import DownloadService, normalize_download_title
 from app.services.media_service import MediaService
 from app.services.metadata_service import MetadataService
+from app.services.network_telemetry_service import NetworkTelemetryService
 from app.services.playback_service import PlaybackEngine, resolve_vod_redirect_url
 from app.services.playlist_analyzer import PlaylistAnalysisResult, PlaylistAnalyzer
 from app.services.source_manager import SourceManager
@@ -191,6 +192,7 @@ class ApiBridge:
             source_manager,
         )
         self._booster_service = BoosterService()
+        self._telemetry_service = NetworkTelemetryService()
         self._thumb_cache = ThumbCacheService(
             cache_dir=paths.data_dir / "thumbs_cache",
             media_repo=media_service._media_repo,
@@ -1857,8 +1859,12 @@ class ApiBridge:
         except Exception:
             pass
 
-        # 2. Cancela triagem em lote e pausa analisador de playlists em segundo plano
+        # 2. Cancela triagem em lote, pausa analisador e para telemetria em segundo plano
         self._batch_cancel_event.set()
+        try:
+            self._telemetry_service.stop()
+        except Exception:
+            pass
         try:
             self._playlist_analyzer.pause()
         except Exception:
@@ -2502,6 +2508,30 @@ class ApiBridge:
     def booster_apply_dns(self, preset_id: str) -> dict[str, Any]:
         return self._booster_service.apply_dns(str(preset_id or ""))
 
+    # ------------------------------------------------------------------
+    # Telemetria de Conexao IPTV (sob demanda na aba Booster)
+    # ------------------------------------------------------------------
+    def telemetry_start(self) -> dict[str, Any]:
+        src = self._source_manager.get_active_source()
+        return self._telemetry_service.start(
+            src.url_or_path if src is not None else None,
+            src.name if src is not None else "",
+        )
+
+    def telemetry_stop(self) -> dict[str, Any]:
+        return self._telemetry_service.stop()
+
+    def telemetry_snapshot(self, window_secs: int = 60) -> dict[str, Any]:
+        return self._telemetry_service.get_snapshot(window_secs=int(window_secs or 60))
+
+    def telemetry_trace_route(self, force: bool = False) -> dict[str, Any]:
+        src = self._source_manager.get_active_source()
+        return self._telemetry_service.trace_route(
+            force=bool(force),
+            url_or_path=src.url_or_path if src is not None else None,
+            source_name=src.name if src is not None else "",
+        )
+
     def shutdown(self) -> None:
         if self._cleaned_up:
             return
@@ -2527,6 +2557,7 @@ class ApiBridge:
             self._persist_thread.join(timeout=2.0)
 
         self._ram_watchdog.stop()
+        self._telemetry_service.stop()
         self._mpv_host.hide()
         self._playlist_analyzer.shutdown()
         self._thumb_cache.shutdown()

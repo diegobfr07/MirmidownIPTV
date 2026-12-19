@@ -60,6 +60,12 @@
     boosterDnsLatency: null,
     boosterBusy: false,
     boosterDnsBusy: false,
+    boosterSubTab: "perf",
+    telemetryBottomTab: "chart",
+    telemetryWindowSecs: 60,
+    telemetryPollTimer: null,
+    telemetryActive: false,
+    telemetryData: null,
     currentDetailContext: null,
     playerReturnContext: null,
   };
@@ -949,6 +955,19 @@
   /* =========================================================
      NAVEGACAO INSTANTANEA COM CACHE DE REVISAO
      ========================================================= */
+  function stopTelemetryPolling() {
+    if (appState.telemetryPollTimer) {
+      clearInterval(appState.telemetryPollTimer);
+      appState.telemetryPollTimer = null;
+    }
+    if (appState.telemetryActive) {
+      appState.telemetryActive = false;
+      if (window.MirmidownApi && typeof window.MirmidownApi.telemetry_stop === "function") {
+        window.MirmidownApi.telemetry_stop().catch(() => {});
+      }
+    }
+  }
+
   function stopViewTimers() {
     if (appState.downloadsPollTimer) {
       clearInterval(appState.downloadsPollTimer);
@@ -958,6 +977,7 @@
       clearInterval(appState.downloadSyncTimer);
       appState.downloadSyncTimer = null;
     }
+    stopTelemetryPolling();
   }
 
   function activatePlayerView() {
@@ -3747,9 +3767,227 @@
     }
   }
 
+  function fmtBps(bps) {
+    const val = Math.max(0, Number(bps || 0));
+    if (val >= 1024 * 1024) return `${(val / (1024 * 1024)).toFixed(2).replace(".", ",")} MB/s`;
+    if (val >= 1024) return `${(val / 1024).toFixed(1).replace(".", ",")} KB/s`;
+    return `${Math.round(val)} B/s`;
+  }
+
+  function fmtMs(ms) {
+    if (ms === null || ms === undefined || Number.isNaN(Number(ms))) return "--";
+    return `${Number(ms).toFixed(1).replace(".", ",")} ms`;
+  }
+
+  function renderTelemetryPingSvg(points, avgMs) {
+    const svg = document.getElementById("tel-ping-svg");
+    if (!svg) return;
+    const W = 720;
+    const H = 210;
+    const padL = 48;
+    const padR = 16;
+    const padT = 16;
+    const padB = 28;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+
+    const list = Array.isArray(points) ? points : [];
+    const validMs = list.filter((p) => !p.lost && p.ms !== null && p.ms !== undefined).map((p) => Number(p.ms));
+    const maxData = validMs.length ? Math.max(...validMs, Number(avgMs || 0)) : 50;
+    const yMax = Math.max(40, Math.ceil((maxData * 1.25) / 10) * 10);
+
+    const gridLines = [0, 0.25, 0.5, 0.75, 1]
+      .map((frac) => {
+        const y = padT + innerH * (1 - frac);
+        const label = Math.round(yMax * frac);
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+          <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8C82A3" font-size="10.5" font-family="Segoe UI, system-ui, sans-serif">${label} ms</text>
+        `;
+      })
+      .join("");
+
+    if (!list.length) {
+      svg.innerHTML = `
+        ${gridLines}
+        <text x="${padL + innerW / 2}" y="${padT + innerH / 2}" text-anchor="middle" fill="#8C82A3" font-size="12.5" font-family="Segoe UI, system-ui, sans-serif">Coletando primeiras amostras de ping...</text>
+      `;
+      return;
+    }
+
+    const stepX = list.length > 1 ? innerW / (list.length - 1) : innerW;
+    const coords = list.map((p, idx) => {
+      const x = list.length > 1 ? padL + idx * stepX : padL + innerW / 2;
+      const y = !p.lost && p.ms !== null && p.ms !== undefined
+        ? padT + innerH * (1 - Math.min(1, Math.max(0, Number(p.ms) / yMax)))
+        : null;
+      return { x, y, lost: Boolean(p.lost), time_str: p.time_str || "" };
+    });
+
+    const validCoords = coords.filter((c) => c.y !== null);
+    const polyPts = validCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+    const areaPath =
+      validCoords.length >= 2
+        ? `M ${validCoords[0].x.toFixed(1)},${(padT + innerH).toFixed(1)} ` +
+          validCoords.map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ") +
+          ` L ${validCoords[validCoords.length - 1].x.toFixed(1)},${(padT + innerH).toFixed(1)} Z`
+        : "";
+
+    let avgLineHtml = "";
+    if (avgMs !== null && avgMs !== undefined && !Number.isNaN(Number(avgMs))) {
+      const yAvg = padT + innerH * (1 - Math.min(1, Math.max(0, Number(avgMs) / yMax)));
+      avgLineHtml = `<line x1="${padL}" y1="${yAvg.toFixed(1)}" x2="${W - padR}" y2="${yAvg.toFixed(1)}" stroke="rgba(192,132,252,0.55)" stroke-width="1.2" stroke-dasharray="5 5"/>`;
+    }
+
+    const lossDots = coords
+      .filter((c) => c.lost)
+      .map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${(padT + innerH - 4).toFixed(1)}" r="4" fill="#EF4444"><title>Perda de pacote (${esc(c.time_str)})</title></circle>`)
+      .join("");
+
+    const xLabelIdxs = Array.from(new Set([0, Math.floor((coords.length - 1) / 2), coords.length - 1]));
+    const xLabels = xLabelIdxs
+      .filter((i) => coords[i] && coords[i].time_str)
+      .map((i) => `<text x="${coords[i].x.toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === coords.length - 1 ? "end" : "middle"}" fill="#8C82A3" font-size="10.5" font-family="Segoe UI, system-ui, sans-serif">${esc(coords[i].time_str)}</text>`)
+      .join("");
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="telPingGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#A855F7" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="#A855F7" stop-opacity="0.02"/>
+        </linearGradient>
+      </defs>
+      ${gridLines}
+      ${avgLineHtml}
+      ${areaPath ? `<path d="${areaPath}" fill="url(#telPingGrad)"/>` : ""}
+      ${validCoords.length >= 2 ? `<polyline points="${polyPts}" fill="none" stroke="#A855F7" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>` : ""}
+      ${validCoords.length === 1 ? `<circle cx="${validCoords[0].x.toFixed(1)}" cy="${validCoords[0].y.toFixed(1)}" r="3.5" fill="#A855F7"/>` : ""}
+      ${lossDots}
+      ${xLabels}
+    `;
+  }
+
+  function renderTelemetryRouteTable(trace) {
+    const tbody = document.getElementById("tel-route-tbody");
+    const statusEl = document.getElementById("tel-route-status");
+    const btn = document.getElementById("btn-tel-trace-refresh");
+    if (!tbody) return;
+
+    const t = trace || { running: false, hops: [], error: "", updated_at: "", target_ip: "" };
+    if (btn) {
+      btn.disabled = Boolean(t.running);
+      btn.textContent = t.running ? "Traçando rota..." : "Atualizar rota";
+    }
+    if (statusEl) {
+      if (t.running) {
+        statusEl.textContent = `Traçando saltos até ${t.target_ip || "servidor"}...`;
+      } else if (t.error) {
+        statusEl.textContent = t.error;
+      } else if (t.updated_at && (t.hops || []).length) {
+        statusEl.textContent = `${t.hops.length} salto(s) até ${t.target_ip || ""} · Atualizado às ${t.updated_at}`;
+      } else {
+        statusEl.textContent = "Clique em \"Atualizar rota\" para inspecionar os saltos até o servidor IPTV.";
+      }
+    }
+
+    const hops = Array.isArray(t.hops) ? t.hops : [];
+    if (!hops.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="catalog-meta" style="text-align:center;padding:18px;">${t.running ? "Executando traceroute..." : "Nenhum salto carregado ainda."}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = hops
+      .map((h) => `
+        <tr>
+          <td class="tel-num">${h.hop}</td>
+          <td class="tel-host">${esc(h.host)}</td>
+          <td class="tel-num">${fmtMs(h.last_ms)}</td>
+          <td class="tel-num">${fmtMs(h.avg_ms)}</td>
+          <td class="tel-num">${fmtMs(h.min_ms)}</td>
+          <td class="tel-num">${fmtMs(h.max_ms)}</td>
+          <td class="tel-num ${Number(h.loss_pct) > 0 ? "is-loss" : ""}">${Number(h.loss_pct || 0).toFixed(0)}%</td>
+        </tr>
+      `)
+      .join("");
+  }
+
+  function applyTelemetrySnapshot(snap) {
+    if (!snap || !snap.ok) return;
+    appState.telemetryData = snap;
+    const g = snap.general || {};
+    const p = snap.ping || {};
+    const tr = snap.traffic || {};
+
+    const setTxt = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+
+    setTxt("tel-server-host", g.server_host || "--");
+    setTxt("tel-server-ip", g.server_ip || "--");
+    setTxt("tel-duration", g.duration_str || "00:00:00");
+    setTxt("tel-protocol", g.protocol_label || "--");
+
+    setTxt("tel-ping-last", fmtMs(p.last_ms));
+    setTxt("tel-ping-avg", fmtMs(p.avg_ms));
+    setTxt("tel-ping-max", fmtMs(p.max_ms));
+    setTxt("tel-ping-min", fmtMs(p.min_ms));
+
+    setTxt("tel-sent", `${fmtBytes(tr.sent_bytes)} (${fmtBps(tr.sent_bps)})`);
+    setTxt("tel-recv", `${fmtBytes(tr.recv_bytes)} (${fmtBps(tr.recv_bps)})`);
+    const lossEl = document.getElementById("tel-loss");
+    if (lossEl) {
+      const lp = Number(p.loss_pct || 0);
+      lossEl.textContent = `${lp.toFixed(1).replace(".", ",")}%`;
+      lossEl.classList.toggle("is-loss", lp > 0);
+    }
+    setTxt("tel-jitter", fmtMs(p.jitter_ms));
+
+    renderTelemetryPingSvg(snap.points || [], p.avg_ms);
+    renderTelemetryRouteTable(snap.trace);
+  }
+
+  async function refreshTelemetrySnapshot() {
+    if (appState.currentSection !== "booster" || appState.boosterSubTab !== "telemetry") return;
+    if (!window.MirmidownApi || typeof window.MirmidownApi.telemetry_snapshot !== "function") return;
+    try {
+      const snap = await window.MirmidownApi.telemetry_snapshot(appState.telemetryWindowSecs);
+      applyTelemetrySnapshot(snap);
+    } catch (_err) {
+      // mantem polling resiliente
+    }
+  }
+
+  async function startTelemetryPolling() {
+    if (appState.telemetryPollTimer) {
+      clearInterval(appState.telemetryPollTimer);
+      appState.telemetryPollTimer = null;
+    }
+    appState.telemetryActive = true;
+    try {
+      if (window.MirmidownApi && typeof window.MirmidownApi.telemetry_start === "function") {
+        const snap = await window.MirmidownApi.telemetry_start();
+        applyTelemetrySnapshot(snap);
+      }
+    } catch (_err) {
+      // fallback para primeiro snapshot
+    }
+    appState.telemetryPollTimer = setInterval(refreshTelemetrySnapshot, 1500);
+  }
+
+  async function triggerTelemetryTrace(force = false) {
+    if (!window.MirmidownApi || typeof window.MirmidownApi.telemetry_trace_route !== "function") return;
+    try {
+      const tr = await window.MirmidownApi.telemetry_trace_route(Boolean(force));
+      renderTelemetryRouteTable(tr);
+    } catch (_err) {
+      renderTelemetryRouteTable({ running: false, hops: [], error: "Falha ao iniciar traceroute." });
+    }
+  }
+
   async function renderBoosterView() {
     const view = document.getElementById("view-booster");
     if (!view) return;
+    const isPerf = appState.boosterSubTab !== "telemetry";
 
     const lastRes = appState.boosterLastResult;
     const resultHtml = lastRes
@@ -3762,10 +4000,15 @@
     view.innerHTML = `
       <div class="page-header">
         <h2 class="page-title"><span class="page-title-accent"></span>Booster</h2>
-        <button type="button" class="booster-ghost-btn" id="btn-booster-scan">Reescanear</button>
+        <button type="button" class="booster-ghost-btn ${isPerf ? "" : "hidden"}" id="btn-booster-scan">Reescanear</button>
       </div>
 
-      <div class="booster-layout">
+      <div class="booster-subtabs" role="tablist" aria-label="Seções do Booster">
+        <button type="button" class="booster-subtab ${isPerf ? "active" : ""}" data-booster-tab="perf" role="tab" aria-selected="${isPerf}">Desempenho &amp; DNS</button>
+        <button type="button" class="booster-subtab ${!isPerf ? "active" : ""}" data-booster-tab="telemetry" role="tab" aria-selected="${!isPerf}">Detalhes da Conexão</button>
+      </div>
+
+      <div id="booster-pane-perf" class="booster-layout ${isPerf ? "" : "hidden"}">
         <section class="surface-card booster-panel" aria-label="Desempenho e Otimização">
           <div class="booster-ram-head">
             <div>
@@ -3865,7 +4108,180 @@
           <div id="booster-dns-feedback" class="booster-dns-feedback hidden"></div>
         </section>
       </div>
+
+      <div id="booster-pane-telemetry" class="booster-layout ${!isPerf ? "" : "hidden"}">
+        <div class="telemetry-cards-grid">
+          <section class="surface-card telemetry-card" aria-label="Status Gerais">
+            <h3 class="telemetry-card-title">Status Gerais</h3>
+            <div class="telemetry-kv-list">
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Servidor IPTV</span>
+                <span class="telemetry-kv-val" id="tel-server-host">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">IP do servidor</span>
+                <span class="telemetry-kv-val" id="tel-server-ip">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Duração</span>
+                <span class="telemetry-kv-val" id="tel-duration">00:00:00</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Protocolo / Porta</span>
+                <span class="telemetry-kv-val" id="tel-protocol">--</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="surface-card telemetry-card" aria-label="Ping">
+            <h3 class="telemetry-card-title">Ping</h3>
+            <div class="telemetry-kv-list">
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Último ping</span>
+                <span class="telemetry-kv-val" id="tel-ping-last">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Ping médio</span>
+                <span class="telemetry-kv-val" id="tel-ping-avg">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Maior ping</span>
+                <span class="telemetry-kv-val" id="tel-ping-max">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Menor ping</span>
+                <span class="telemetry-kv-val" id="tel-ping-min">--</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="surface-card telemetry-card" aria-label="Dados de Conexão">
+            <h3 class="telemetry-card-title">Dados de Conexão</h3>
+            <div class="telemetry-kv-list">
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Enviado</span>
+                <span class="telemetry-kv-val" id="tel-sent">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Recebido</span>
+                <span class="telemetry-kv-val" id="tel-recv">--</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Perda de pacotes</span>
+                <span class="telemetry-kv-val" id="tel-loss">0,0%</span>
+              </div>
+              <div class="telemetry-kv-row">
+                <span class="telemetry-kv-label">Instabilidade (Jitter)</span>
+                <span class="telemetry-kv-val" id="tel-jitter">--</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="surface-card booster-panel telemetry-bottom-panel" aria-label="Histórico e Rota">
+          <div class="telemetry-bottom-head">
+            <div class="booster-subtabs telemetry-inner-tabs" role="tablist">
+              <button type="button" id="tel-tab-chart" class="booster-subtab ${appState.telemetryBottomTab !== "route" ? "active" : ""}" data-tel-tab="chart">Gráfico de ping</button>
+              <button type="button" id="tel-tab-route" class="booster-subtab ${appState.telemetryBottomTab === "route" ? "active" : ""}" data-tel-tab="route">Detalhes de Rota</button>
+            </div>
+            <div class="telemetry-bottom-controls">
+              <div id="tel-win-group" class="telemetry-win-group ${appState.telemetryBottomTab === "route" ? "hidden" : ""}">
+                <button type="button" class="telemetry-win-btn ${appState.telemetryWindowSecs === 60 ? "active" : ""}" data-tel-win="60">1 min</button>
+                <button type="button" class="telemetry-win-btn ${appState.telemetryWindowSecs === 300 ? "active" : ""}" data-tel-win="300">5 min</button>
+              </div>
+              <button type="button" id="btn-tel-trace-refresh" class="booster-ghost-btn ${appState.telemetryBottomTab === "route" ? "" : "hidden"}">Atualizar rota</button>
+            </div>
+          </div>
+
+          <div id="tel-pane-chart" class="telemetry-chart-wrap ${appState.telemetryBottomTab === "route" ? "hidden" : ""}">
+            <svg id="tel-ping-svg" class="telemetry-ping-svg" viewBox="0 0 720 210" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Gráfico de latência de ping"></svg>
+          </div>
+
+          <div id="tel-pane-route" class="${appState.telemetryBottomTab === "route" ? "" : "hidden"}">
+            <p id="tel-route-status" class="booster-subtitle" style="margin-bottom:8px;">Clique em "Atualizar rota" para inspecionar os saltos até o servidor IPTV.</p>
+            <div class="table-wrap">
+              <table class="data-table telemetry-route-table">
+                <thead>
+                  <tr>
+                    <th>Salto</th>
+                    <th>IP / Host</th>
+                    <th>Último</th>
+                    <th>Médio</th>
+                    <th>Menor</th>
+                    <th>Maior</th>
+                    <th>Perda</th>
+                  </tr>
+                </thead>
+                <tbody id="tel-route-tbody">
+                  <tr><td colspan="7" class="catalog-meta" style="text-align:center;padding:18px;">Nenhum salto carregado ainda.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
     `;
+
+    // Alternancia de sub-abas do Booster (Desempenho & DNS | Detalhes da Conexao)
+    view.querySelectorAll("[data-booster-tab]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextTab = btn.getAttribute("data-booster-tab") || "perf";
+        if (nextTab === appState.boosterSubTab) return;
+        appState.boosterSubTab = nextTab;
+        const onPerf = nextTab === "perf";
+        view.querySelectorAll("[data-booster-tab]").forEach((b) => {
+          const active = b.getAttribute("data-booster-tab") === nextTab;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", String(active));
+        });
+        view.querySelector("#booster-pane-perf")?.classList.toggle("hidden", !onPerf);
+        view.querySelector("#booster-pane-telemetry")?.classList.toggle("hidden", onPerf);
+        view.querySelector("#btn-booster-scan")?.classList.toggle("hidden", !onPerf);
+        if (onPerf) {
+          stopTelemetryPolling();
+        } else {
+          await startTelemetryPolling();
+          if (appState.telemetryBottomTab === "route") {
+            triggerTelemetryTrace(false);
+          }
+        }
+      });
+    });
+
+    // Alternancia de abas internas da telemetria (Grafico de ping | Detalhes de Rota)
+    view.querySelectorAll("[data-tel-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.getAttribute("data-tel-tab") || "chart";
+        appState.telemetryBottomTab = next;
+        const onRoute = next === "route";
+        view.querySelectorAll("[data-tel-tab]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-tel-tab") === next);
+        });
+        view.querySelector("#tel-pane-chart")?.classList.toggle("hidden", onRoute);
+        view.querySelector("#tel-win-group")?.classList.toggle("hidden", onRoute);
+        view.querySelector("#tel-pane-route")?.classList.toggle("hidden", !onRoute);
+        view.querySelector("#btn-tel-trace-refresh")?.classList.toggle("hidden", !onRoute);
+        if (onRoute) {
+          triggerTelemetryTrace(false);
+        }
+      });
+    });
+
+    // Seletor de janela (1 min / 5 min)
+    view.querySelectorAll("[data-tel-win]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const secs = Number(btn.getAttribute("data-tel-win") || 60);
+        appState.telemetryWindowSecs = secs >= 300 ? 300 : 60;
+        view.querySelectorAll("[data-tel-win]").forEach((b) => {
+          b.classList.toggle("active", Number(b.getAttribute("data-tel-win")) === appState.telemetryWindowSecs);
+        });
+        await refreshTelemetrySnapshot();
+      });
+    });
+
+    view.querySelector("#btn-tel-trace-refresh")?.addEventListener("click", () => {
+      triggerTelemetryTrace(true);
+    });
 
     view.querySelector("#btn-booster-scan")?.addEventListener("click", () => {
       refreshBoosterScan();
@@ -3962,6 +4378,13 @@
     }
     renderBoosterDnsCards();
     runBoosterDnsBenchmark();
+
+    if (!isPerf) {
+      await startTelemetryPolling();
+      if (appState.telemetryBottomTab === "route") {
+        triggerTelemetryTrace(false);
+      }
+    }
   }
 
   /* =========================================================
