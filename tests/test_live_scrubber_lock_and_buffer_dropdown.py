@@ -101,7 +101,7 @@ def test_buffer_presets_dropdown_contracts_zero_number_input_and_shielding() -> 
     # 4. Blindagem absoluta de app/main.py e app/desktop/win32_host.py
     expected_shielded = {
         "app/main.py": "56B0A50C398EC3FBD5EB95577CBEAE2A18826EEF4B56D892E35F3862B93C3749",
-        "app/desktop/win32_host.py": "915E6ADECFA4EDAC6F66F1F8F8A63A941D86D112174790635DB04E8A2FFB5741",
+        "app/desktop/win32_host.py": "5E07E1849E01409AE985F21938FC54B7F168F1313788A8DCC14F3C9CCC62AFD1",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

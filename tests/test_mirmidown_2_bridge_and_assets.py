@@ -364,7 +364,7 @@ def test_local_server_and_image_cache_priority_lru(tmp_path: Path) -> None:
     try:
         with urlopen(base_url, timeout=5) as resp:
             html = resp.read().decode("utf-8")
-            assert "Mirmidown IPTV 2.0" in html
+            assert "Mirmidown IPTV 3.0" in html
 
         with urlopen(f"{base_url}/assets/logo_mirmidown.png", timeout=5) as resp:
             assert resp.status == 200
