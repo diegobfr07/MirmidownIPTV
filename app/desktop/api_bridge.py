@@ -1,4 +1,4 @@
-"""Ponte Python <-> JavaScript (js_api do pywebview) para o Mirmidown IPTV 2.0."""
+"""Ponte Python <-> JavaScript (js_api do pywebview) para o Mirmidown IPTV."""
 
 from __future__ import annotations
 
@@ -696,7 +696,7 @@ class ApiBridge:
         tasks = self._download_service.list_tasks()
         active_dl = sum(1 for t in tasks if t.status in {"downloading", "queued"})
         return {
-            "app_name": f"{APP_NAME} 2.0",
+            "app_name": APP_NAME,
             "version": APP_VERSION,
             "revision": self._catalog_revision,
             "mpv_version": mpv_ver,

@@ -18,7 +18,7 @@ LEGACY_DB_CANDIDATES: tuple[tuple[str, str], ...] = (
     ("MirmidonwIPTV", "mirmidonw_iptv.db"),
     ("LuminaPlay", "lumina_play.db"),
 )
-APP_VERSION = "2.0.0"
+APP_VERSION = "1.0.0"
 USER_AGENT = "IPTVSmartersPlayer"
 
 ALLOWED_BUFFER_PRESETS: tuple[int, ...] = (0, 10, 30, 60)

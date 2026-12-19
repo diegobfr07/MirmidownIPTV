@@ -1,4 +1,4 @@
-"""Ponto de entrada do Mirmidown IPTV 2.0 — Arquitetura Hibrida PyWebView (WebView2) + HTML5/CSS3/JS + libmpv."""
+"""Ponto de entrada do Mirmidown IPTV — Arquitetura Hibrida PyWebView (WebView2) + HTML5/CSS3/JS + libmpv."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from app.services.media_service import MediaService
 from app.services.source_manager import SourceManager
 from app.utils.image_cache import ImageCache
 
-APP_WINDOW_TITLE = f"{APP_NAME} 2.0"
+APP_WINDOW_TITLE = APP_NAME
 
 
 def _close_pyinstaller_splash() -> None:
@@ -50,7 +50,7 @@ def _configure_windows_app_id() -> None:
     if sys.platform != "win32":
         return
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MirmidownIPTV.2.Desktop.App")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MirmidownIPTV.Desktop.App")
     except Exception:
         pass
 

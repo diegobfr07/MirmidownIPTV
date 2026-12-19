@@ -75,7 +75,7 @@ def generate_splash(logo_path: Path = LOGO_PATH, output_path: Path = SPLASH_PATH
     # Texto superior da barra de progresso
     font_title = _load_font(13, bold=True)
     font_sub = _load_font(11, bold=False)
-    draw.text((32, 248), "MIRMIDOWN IPTV 2.0", fill=(233, 213, 255, 255), font=font_title)
+    draw.text((32, 248), "MIRMIDOWN IPTV", fill=(233, 213, 255, 255), font=font_title)
     draw.text((32, 268), "Preparando ambiente portátil...", fill=(196, 181, 217, 255), font=font_sub)
 
     # Trilha da barra de progresso em degrade roxo

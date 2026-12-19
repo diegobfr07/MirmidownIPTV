@@ -28,11 +28,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # 6 arquivos Python que permanecem 100% blindados e intocados na 3.0
 SHIELDED_V3_UNTOUCHED_PYTHON = {
-    "app/main.py": "56B0A50C398EC3FBD5EB95577CBEAE2A18826EEF4B56D892E35F3862B93C3749",
+    "app/main.py": "402FEF431E111B06A9950C0F3285AFCF89EC436DAD0C2F11503A3B1DC1D596C0",
     "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
     "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
     "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-    "app/core/config.py": "F5EF72E5EE86B9C67B66FB5C3F40FACEC4336332E54ED7D7E2259EE02B4AB24B",
+    "app/core/config.py": "4AFE4FBDD31E4FE9164728C3292AB431528306B9D95FB82B9481273D82E921ED",
     "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
 }
 
@@ -619,7 +619,7 @@ def test_v3_visual_obsidian_studio_sidebar_fit_gear_popover_and_help_layout() ->
     comp_css = (PROJECT_ROOT / "web" / "styles" / "components.css").read_text(encoding="utf-8")
 
     # 1. Identidade 3.0 limpa (sem orbitas animadas exageradas)
-    assert "<title>Mirmidown IPTV 3.0</title>" in html
+    assert "<title>Mirmidown IPTV</title>" in html
     assert "orbFloat1" not in theme_css
     assert "orbFloat2" not in theme_css
     assert ".ambient-orb" not in html

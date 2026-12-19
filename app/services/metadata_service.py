@@ -20,7 +20,7 @@ from app.services.source_manager import SourceManager
 logger = logging.getLogger("mirmidown.metadata")
 
 METADATA_TIMEOUT_SECS = 4.0
-WIKIPEDIA_USER_AGENT = "MirmidownIPTV/2.0 (https://github.com/mirmidown-iptv; desktop-media-player) httpx/0.28"
+WIKIPEDIA_USER_AGENT = "MirmidownIPTV/1.0 (https://github.com/mirmidown-iptv; desktop-media-player) httpx/0.28"
 METADATA_RECHECK_DAYS = 7
 MAX_SYNOPSIS_CHARS = 580
 

@@ -364,7 +364,7 @@ def test_local_server_and_image_cache_priority_lru(tmp_path: Path) -> None:
     try:
         with urlopen(base_url, timeout=5) as resp:
             html = resp.read().decode("utf-8")
-            assert "Mirmidown IPTV 3.0" in html
+            assert "<title>Mirmidown IPTV</title>" in html
 
         with urlopen(f"{base_url}/assets/logo_mirmidown.png", timeout=5) as resp:
             assert resp.status == 200
@@ -396,7 +396,7 @@ def test_web_assets_zero_emojis_dwm_and_portable_data_dir(tmp_path: Path, monkey
     # 0. Garante que o entrypoint app.main importa sem erros
     import app.main as app_main
 
-    assert app_main.APP_WINDOW_TITLE == "Mirmidown IPTV 2.0"
+    assert app_main.APP_WINDOW_TITLE == "Mirmidown IPTV"
 
     # 1. Zero emojis em toda a pasta web/
     web_dir = PROJECT_ROOT / "web"
@@ -416,7 +416,7 @@ def test_web_assets_zero_emojis_dwm_and_portable_data_dir(tmp_path: Path, monkey
     assert (PROJECT_ROOT / "assets" / "logo_mirmidown.png").exists()
     assert (PROJECT_ROOT / "assets" / "mirmidown.ico").exists()
     assert (PROJECT_ROOT / "libs" / "mpv" / "libmpv-2.dll").exists()
-    assert (PROJECT_ROOT / "mirmidown_iptv_2.spec").exists()
+    assert (PROJECT_ROOT / "mirmidown_iptv.spec").exists()
 
     # 3. Constantes DWM Roxo & Preto + fallback seguro
     assert DWM_CAPTION_COLOR_BGR == 0x0012070B

@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec — Mirmidown IPTV 2.0 (Single-file portatil com PyWebView + WebView2 + libmpv)."""
+"""PyInstaller spec — Mirmidown IPTV (Single-file portatil com PyWebView + WebView2 + libmpv)."""
 
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
@@ -72,7 +72,7 @@ exe = EXE(
     splash,
     splash.binaries,
     [],
-    name="MirmidownIPTV-2.0",
+    name="MirmidownIPTV",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

@@ -3,10 +3,10 @@
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
 
-Write-Host "=== Build Windows Single-File — Mirmidown IPTV 2.0 ===" -ForegroundColor Magenta
+Write-Host "=== Build Windows Single-File — Mirmidown IPTV ===" -ForegroundColor Magenta
 
 # Encerra instancia anterior se houver
-Get-Process -Name "MirmidownIPTV-2.0" -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name "MirmidownIPTV" -ErrorAction SilentlyContinue | Stop-Process -Force
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
@@ -22,17 +22,17 @@ if (-not (Test-Path $MpvDll)) {
     throw "libs\mpv\libmpv-2.dll nao encontrado!"
 }
 
-$OldDir = Join-Path $ProjectRoot "dist\MirmidownIPTV-2.0"
+$OldDir = Join-Path $ProjectRoot "dist\MirmidownIPTV"
 if (Test-Path $OldDir) {
     Remove-Item -Recurse -Force $OldDir
 }
-$OldExe = Join-Path $ProjectRoot "dist\MirmidownIPTV-2.0.exe"
+$OldExe = Join-Path $ProjectRoot "dist\MirmidownIPTV.exe"
 if (Test-Path $OldExe) {
     Remove-Item -Force $OldExe
 }
 
 Write-Host "Executando PyInstaller (onefile)..." -ForegroundColor Cyan
-& $Python -m PyInstaller --noconfirm --clean (Join-Path $ProjectRoot "mirmidown_iptv_2.spec")
+& $Python -m PyInstaller --noconfirm --clean (Join-Path $ProjectRoot "mirmidown_iptv.spec")
 if ($LASTEXITCODE -ne 0) {
     throw "Falha na compilacao com PyInstaller (exit code $LASTEXITCODE)"
 }

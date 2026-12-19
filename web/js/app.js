@@ -1,4 +1,4 @@
-/* SPA principal do Mirmidown IPTV 2.0 (HTML5 / CSS3 / JS + PyWebView + libmpv) */
+/* SPA principal do Mirmidown IPTV (HTML5 / CSS3 / JS + PyWebView + libmpv) */
 (function () {
   const appState = {
     currentSection: "home",
@@ -178,7 +178,7 @@
     };
 
     try {
-      setSplash(5, "Inicializando Mirmidown IPTV 2.0...", "Verificando fontes IPTV cadastradas...");
+      setSplash(5, "Inicializando Mirmidown IPTV...", "Verificando fontes IPTV cadastradas...");
       const boot = await window.MirmidownApi.get_bootstrap();
       appState.revision = boot.revision || 1;
       appState.sources = boot.sources || [];
@@ -1254,9 +1254,9 @@
         <div class="hero-banner hero-live">
           <div class="hero-left">
             <div class="stat-pills">
-              <span class="stat-pill"><span class="btn-ico">${ico("bolt")}</span><span>Mirmidown IPTV 2.0</span></span>
+              <span class="stat-pill"><span class="btn-ico">${ico("bolt")}</span><span>Mirmidown IPTV</span></span>
             </div>
-            <h1 class="hero-title">Bem-vindo ao Mirmidown IPTV 2.0</h1>
+            <h1 class="hero-title">Bem-vindo ao Mirmidown IPTV</h1>
             <p class="hero-sub">Importe suas fontes M3U, Xtream ou arquivo .txt em Listas para começar a assistir.</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-primary btn-hero-play" id="hero-go-lists">
