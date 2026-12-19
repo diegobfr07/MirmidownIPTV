@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -12,6 +13,34 @@ from typing import Iterator
 logger = logging.getLogger("mirmidown.database")
 
 SCHEMA_VERSION = 4
+
+
+def normalize_search_text(value: object) -> str:
+    """Normaliza texto para busca: remove acentos/diacriticos e aplica casefold."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text.isascii():
+        return text.lower()
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def tokenize_search_query(query: object) -> list[str]:
+    """Separa o termo de busca normalizado em tokens unicos ordenados por aparicao."""
+    norm = normalize_search_text(query).strip()
+    if not norm:
+        return []
+    return [tok for tok in norm.split() if tok]
+
+
+def sqlite_search_match(haystack: object, query_norm: object) -> int:
+    """Funcao escalar SQLite: retorna 1 se todos os tokens de query_norm existirem em haystack (qualquer ordem)."""
+    tokens = str(query_norm or "").split()
+    if not tokens:
+        return 1
+    norm_hay = normalize_search_text(haystack)
+    return 1 if all(tok in norm_hay for tok in tokens) else 0
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -170,6 +199,8 @@ class Database:
                 check_same_thread=False,
             )
             conn.row_factory = sqlite3.Row
+            conn.create_function("norm_text", 1, normalize_search_text, deterministic=True)
+            conn.create_function("search_match", 2, sqlite_search_match, deterministic=True)
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA synchronous = NORMAL;")
@@ -298,6 +329,8 @@ class Database:
                 check_same_thread=False,
             )
             conn.row_factory = sqlite3.Row
+            conn.create_function("norm_text", 1, normalize_search_text, deterministic=True)
+            conn.create_function("search_match", 2, sqlite_search_match, deterministic=True)
             conn.execute("PRAGMA query_only = ON;")
             conn.execute("PRAGMA busy_timeout = 5000;")
             conn.execute("PRAGMA temp_store = MEMORY;")

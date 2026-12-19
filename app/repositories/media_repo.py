@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 
-from app.core.database import Database
+from app.core.database import Database, normalize_search_text, tokenize_search_query
 from app.models.entities import MediaItem, MediaType, SeriesSummary
 
 _SEASON_EP_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -234,10 +234,12 @@ class MediaRepository:
             clauses.append("m.category = ?")
             params.append(category)
 
-        if search and search.strip():
-            like = f"%{search.strip()}%"
-            clauses.append("(m.title LIKE ? OR m.category LIKE ? OR COALESCE(m.series_title, '') LIKE ?)")
-            params.extend([like, like, like])
+        tokens = tokenize_search_query(search)
+        if tokens:
+            clauses.append(
+                "search_match(m.title || ' ' || m.category || ' ' || COALESCE(m.series_title, ''), ?) = 1"
+            )
+            params.append(" ".join(tokens))
 
         params.extend([limit, offset])
         sql = f"""
@@ -268,10 +270,12 @@ class MediaRepository:
             clauses.append("category = ?")
             params.append(category)
 
-        if search and search.strip():
-            like = f"%{search.strip()}%"
-            clauses.append("(COALESCE(series_title, title) LIKE ? OR category LIKE ?)")
-            params.extend([like, like])
+        tokens = tokenize_search_query(search)
+        if tokens:
+            clauses.append(
+                "search_match(COALESCE(series_title, title) || ' ' || title || ' ' || category, ?) = 1"
+            )
+            params.append(" ".join(tokens))
 
         params.extend([limit, offset])
         sql = f"""
@@ -426,35 +430,35 @@ class MediaRepository:
         source_id: int | None = None,
         limit: int = 120,
     ) -> list[MediaItem]:
-        cleaned = query.strip()
-        if not cleaned:
+        tokens = tokenize_search_query(query)
+        if not tokens:
             return []
-        like = f"%{cleaned}%"
+        query_norm = " ".join(tokens)
         if source_id is not None:
             sql = """
                 SELECT m.*, CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
                 WHERE m.source_id = ?
-                  AND (m.title LIKE ? OR m.category LIKE ? OR COALESCE(m.series_title, '') LIKE ?)
+                  AND search_match(m.title || ' ' || m.category || ' ' || COALESCE(m.series_title, ''), ?) = 1
                 ORDER BY
                     CASE m.media_type WHEN 'live' THEN 0 WHEN 'movie' THEN 1 ELSE 2 END,
                     lower(m.title) ASC
                 LIMIT ?
             """
-            rows = self._db.query_all(sql, (source_id, like, like, like, limit))
+            rows = self._db.query_all(sql, (source_id, query_norm, limit))
         else:
             sql = """
                 SELECT m.*, CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
-                WHERE m.title LIKE ? OR m.category LIKE ? OR COALESCE(m.series_title, '') LIKE ?
+                WHERE search_match(m.title || ' ' || m.category || ' ' || COALESCE(m.series_title, ''), ?) = 1
                 ORDER BY
                     CASE m.media_type WHEN 'live' THEN 0 WHEN 'movie' THEN 1 ELSE 2 END,
                     lower(m.title) ASC
                 LIMIT ?
             """
-            rows = self._db.query_all(sql, (like, like, like, limit))
+            rows = self._db.query_all(sql, (query_norm, limit))
         return [_row_to_media_item(r) for r in rows]
 
     def search_global_grouped(
@@ -468,15 +472,17 @@ class MediaRepository:
     ) -> dict[str, list]:
         """Busca global agrupando episodios sob o card principal da serie com contagem total de temporadas/episodios."""
         cleaned = (query or "").strip()
-        if not cleaned:
+        raw_tokens = tokenize_search_query(cleaned)
+        if not raw_tokens:
             return {"live": [], "movie": [], "series": []}
 
         q_season, q_ep = parse_season_episode_from_title(cleaned)
         base_query = extract_series_base_title(cleaned) if (q_season is not None or q_ep is not None) else cleaned
         base_query = base_query.strip() or cleaned
 
-        like_raw = f"%{cleaned}%"
-        like_base = f"%{base_query}%"
+        raw_norm = " ".join(raw_tokens)
+        base_tokens = tokenize_search_query(base_query)
+        base_norm = " ".join(base_tokens) or raw_norm
 
         # 1. Canais ao vivo
         if source_id is not None:
@@ -486,11 +492,11 @@ class MediaRepository:
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
                 WHERE m.source_id = ? AND m.media_type = 'live'
-                  AND (m.title LIKE ? OR m.category LIKE ?)
+                  AND search_match(m.title || ' ' || m.category, ?) = 1
                 ORDER BY lower(m.title) ASC
                 LIMIT ?
                 """,
-                (source_id, like_raw, like_raw, live_limit),
+                (source_id, raw_norm, live_limit),
             )
         else:
             live_rows = self._db.query_all(
@@ -499,11 +505,11 @@ class MediaRepository:
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
                 WHERE m.media_type = 'live'
-                  AND (m.title LIKE ? OR m.category LIKE ?)
+                  AND search_match(m.title || ' ' || m.category, ?) = 1
                 ORDER BY lower(m.title) ASC
                 LIMIT ?
                 """,
-                (like_raw, like_raw, live_limit),
+                (raw_norm, live_limit),
             )
         live_items = [_row_to_media_item(r) for r in live_rows]
 
@@ -515,11 +521,11 @@ class MediaRepository:
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
                 WHERE m.source_id = ? AND m.media_type = 'movie'
-                  AND (m.title LIKE ? OR m.category LIKE ?)
+                  AND search_match(m.title || ' ' || m.category, ?) = 1
                 ORDER BY lower(m.title) ASC
                 LIMIT ?
                 """,
-                (source_id, like_raw, like_raw, movie_limit * 2),
+                (source_id, raw_norm, movie_limit * 2),
             )
         else:
             movie_rows = self._db.query_all(
@@ -528,11 +534,11 @@ class MediaRepository:
                 FROM media_items m
                 LEFT JOIN favorites f ON f.media_item_id = m.id
                 WHERE m.media_type = 'movie'
-                  AND (m.title LIKE ? OR m.category LIKE ?)
+                  AND search_match(m.title || ' ' || m.category, ?) = 1
                 ORDER BY lower(m.title) ASC
                 LIMIT ?
                 """,
-                (like_raw, like_raw, movie_limit * 2),
+                (raw_norm, movie_limit * 2),
             )
 
         movies_out: list[MediaItem] = []
@@ -548,7 +554,7 @@ class MediaRepository:
                 movies_out.append(it)
 
         # 3. Series agrupadas pelo titulo base (suporta busca por nome da serie OU por episodio especifico)
-        match_clause = "(COALESCE(series_title, '') LIKE ? OR title LIKE ? OR category LIKE ?)"
+        match_clause = "search_match(COALESCE(series_title, '') || ' ' || title || ' ' || category, ?) = 1"
         series_params: list[object] = []
         if source_id is not None:
             src_clause = "source_id = ? AND media_type = 'series'"
@@ -556,12 +562,12 @@ class MediaRepository:
         else:
             src_clause = "media_type = 'series'"
 
-        if like_base.lower() != like_raw.lower():
-            where_series = f"{src_clause} AND ({match_clause} OR COALESCE(series_title, '') LIKE ? OR title LIKE ?)"
-            series_params.extend([like_raw, like_raw, like_raw, like_base, like_base])
+        if base_norm != raw_norm:
+            where_series = f"{src_clause} AND ({match_clause} OR {match_clause})"
+            series_params.extend([raw_norm, base_norm])
         else:
             where_series = f"{src_clause} AND {match_clause}"
-            series_params.extend([like_raw, like_raw, like_raw])
+            series_params.append(raw_norm)
 
         series_params.append(series_limit * 4)
         grp_rows = self._db.query_all(
@@ -622,12 +628,12 @@ class MediaRepository:
                 }
 
         # Recalcula contagem COMPLETA (todas as temporadas e episodios) de cada serie encontrada
-        q_low = base_query.lower()
+        q_low = normalize_search_text(base_query)
         ordered_entries = sorted(
             grouped_map.values(),
             key=lambda e: (
-                0 if str(e["series_title"]).lower() == q_low else (1 if str(e["series_title"]).lower().startswith(q_low) else 2),
-                str(e["series_title"]).lower(),
+                0 if normalize_search_text(e["series_title"]) == q_low else (1 if normalize_search_text(e["series_title"]).startswith(q_low) else 2),
+                normalize_search_text(e["series_title"]),
             ),
         )[:series_limit]
 

@@ -596,7 +596,7 @@ def test_v3_help_tab_sidebar_navigation_and_humanized_content() -> None:
             "Início", "TV ao vivo", "Filmes", "Séries",
             "Favoritos", "Downloads", "Listas", "Configurações", "Ajuda",
         ]
-        assert data["topbarHidden"] is True
+        assert data["topbarHidden"] is False
         assert data["helpTitle"] == "Ajuda"
         assert data["cardCount"] >= 8
         assert data["hasGearText"] is True

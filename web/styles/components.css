@@ -1536,8 +1536,8 @@ body.player-active .views-host {
   width: 100%;
   overflow-x: auto;
   border-radius: var(--radius-panel);
-  border: var(--border-subtle);
-  background: rgba(12, 8, 20, 0.72);
+  border: none;
+  background: rgba(14, 10, 24, 0.56);
 }
 
 .data-table {
@@ -1547,20 +1547,24 @@ body.player-active .views-host {
 }
 
 .data-table th {
-  background: rgba(27, 18, 41, 0.92);
+  background: rgba(24, 16, 38, 0.72);
   color: var(--lilac);
   font-size: 12px;
   font-weight: 700;
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(168, 85, 247, 0.28);
+  border-bottom: 1px solid rgba(168, 85, 247, 0.12);
   white-space: nowrap;
 }
 
 .data-table td {
   padding: 8px 12px;
-  border-bottom: 1px solid rgba(168, 85, 247, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .data-table tr:hover td {
@@ -1640,21 +1644,55 @@ body.player-active .views-host {
   height: 30px;
   padding: 0 10px;
   border-radius: var(--radius-badge);
-  border: 1px solid rgba(168, 85, 247, 0.34);
-  background: rgba(22, 14, 36, 0.85);
-  color: var(--text-primary);
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
   cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
 }
 
 .rename-cell-btn:hover {
-  background: rgba(124, 58, 237, 0.30);
-  border-color: var(--purple-bright);
+  background: rgba(124, 58, 237, 0.20);
+  color: var(--text-primary);
+}
+
+.source-icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.source-icon-btn .btn-ico {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.source-icon-btn-edit:hover {
+  background: rgba(139, 92, 246, 0.12);
+  color: var(--text-primary);
+}
+
+.source-icon-btn-delete:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: #FCA5A5;
 }
 
 .action-cell-btn {
@@ -1730,10 +1768,10 @@ body.player-active .views-host {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 12px;
-  padding: 10px 12px;
+  padding: 2px 0 8px 0;
   border-radius: var(--radius-control);
-  background: rgba(14, 10, 26, 0.78);
-  border: 1px solid rgba(139, 92, 246, 0.22);
+  background: transparent;
+  border: none;
 }
 
 .sources-filter-pills {
@@ -1822,8 +1860,8 @@ body.player-active .views-host {
   height: 38px;
   padding: 0 16px;
   border-radius: var(--radius-control);
-  border: 1px solid rgba(139, 92, 246, 0.34);
-  background: rgba(24, 16, 44, 0.88);
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
   color: #E9D5FF;
   font-size: 13px;
   font-weight: 600;
@@ -1832,12 +1870,11 @@ body.player-active .views-host {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease;
 }
 
 .sources-expand-btn:hover {
-  background: rgba(45, 27, 84, 0.92);
-  border-color: #A855F7;
+  background: rgba(124, 58, 237, 0.22);
   color: #FFFFFF;
 }
 
@@ -3439,38 +3476,49 @@ input[type="number"]::-webkit-outer-spin-button {
   width: 68%;
 }
 
-/* --- Analisador de Playlists: Selos de Pais e Detalhamento de Itens (Zero Emojis) --- */
+/* --- Analisador de Playlists: Bandeiras SVG inline e Globo fallback (Zero Emojis) --- */
 .country-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  min-width: 28px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
   user-select: none;
 }
 
 .country-badge.br {
-  background: rgba(34, 197, 94, 0.20);
-  border: 1px solid rgba(34, 197, 94, 0.55);
+  background: transparent;
+  border: none;
   color: #86EFAC;
 }
 
 .country-badge.intl {
-  background: rgba(124, 58, 237, 0.20);
-  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: transparent;
+  border: none;
   color: #D8B4FE;
 }
 
 .country-badge.unknown {
-  background: rgba(148, 163, 184, 0.14);
-  border: 1px solid rgba(148, 163, 184, 0.30);
+  background: transparent;
+  border: none;
   color: var(--text-muted);
+}
+
+.country-flag-svg {
+  width: 24px;
+  height: 16px;
+  border-radius: 3px;
+  display: block;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.country-globe-svg {
+  width: 18px;
+  height: 18px;
+  box-shadow: none;
 }
 
 .item-breakdown {

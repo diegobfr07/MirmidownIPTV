@@ -318,16 +318,21 @@ def test_topbar_clean_and_contextual_search_per_tab() -> None:
     assert "btn-next-source" not in app_js
     assert "btn-quick-sync" not in app_js
 
-    # 2. Ocultacao da busca em Configuracoes + busca contextual em Downloads vs catalogo IPTV
+    # 2. Barra superior unificada e contextual por aba (visivel em todas as abas nao-player)
     assert ".topbar.topbar-hidden" in css
     assert ".search-form.hidden" in css
+    assert "TOPBAR_SEARCH_PLACEHOLDERS" in app_js
     assert "function updateTopbarSearchContext(section)" in app_js
-    assert 'const isSettings = section === "settings";' in app_js
-    assert 'const isDownloads = section === "downloads";' in app_js
-    assert 'input.placeholder = "Buscar";' in app_js
+    assert 'live: "Buscar canais..."' in app_js
+    assert 'movies: "Buscar filmes..."' in app_js
+    assert 'series: "Buscar séries..."' in app_js
+    assert 'my_list: "Buscar favoritos..."' in app_js
+    assert 'downloads: "Buscar downloads..."' in app_js
+    assert 'lists: "Buscar listas..."' in app_js
     assert "function filterDownloadsLocally(" in app_js
-    assert 'if (appState.currentSection === "downloads")' in app_js
-    assert 'if (appState.currentSection === "settings")' in app_js
+    assert 'if (sec === "downloads")' in app_js
+    assert 'if (sec === "lists")' in app_js
+    assert 'if (sec === "my_list")' in app_js
     # Busca a partir do player fecha o player antes de pesquisar o catalogo IPTV
     run_search_idx = app_js.index("async function runGlobalSearch(")
     run_search_body = app_js[run_search_idx : run_search_idx + 450]

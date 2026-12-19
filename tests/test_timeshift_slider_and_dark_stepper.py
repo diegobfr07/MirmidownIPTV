@@ -247,7 +247,7 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
 
           const initDefault = {
             val: tsSlider.value,
-            lbl: tsLabel.textContent.trim(),
+            hasDuplicatePill: Boolean(tsLabel),
             hint: tsHint.textContent.trim(),
             hasPurpleClass: tsSlider.classList.contains("dl-speed-slider"),
           };
@@ -262,7 +262,6 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
             const lastSaved = window.__savedSettings[window.__savedSettings.length - 1];
             stepsReport.push({
               step,
-              lbl: tsLabel.textContent.trim(),
               hint: tsHint.textContent.trim(),
               savedDiskMb: lastSaved.timeshift_max_disk_mb,
               savedMin: lastSaved.timeshift_max_minutes,
@@ -305,7 +304,7 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
           await new Promise((r) => setTimeout(r, 150));
           const legacyState = {
             val: view.querySelector("#pref-ts-duration").value,
-            lbl: view.querySelector("#pref-ts-duration-label").textContent.trim(),
+            hasDuplicatePill: Boolean(view.querySelector("#pref-ts-duration-label")),
             hint: view.querySelector("#pref-ts-duration-hint").textContent.trim(),
           };
 
@@ -370,19 +369,18 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
         assert rep["hasOldDiskInput"] is False
         assert rep["hasOldDiskLabel"] is False
         assert rep["initDefault"]["val"] == "120"
-        assert rep["initDefault"]["lbl"] == "2h"
+        assert rep["initDefault"]["hasDuplicatePill"] is False
         assert "8 GB" in rep["initDefault"]["hint"]
         assert rep["initDefault"]["hasPurpleClass"] is True
 
         expected_steps = [
-            ("30", "30 min", "2 GB", 2048, 30),
-            ("60", "1h", "4 GB", 4096, 60),
-            ("90", "1h30", "6 GB", 6144, 90),
-            ("120", "2h", "8 GB", 8192, 120),
+            ("30", "2 GB", 2048, 30),
+            ("60", "4 GB", 4096, 60),
+            ("90", "6 GB", 6144, 90),
+            ("120", "8 GB", 8192, 120),
         ]
-        for got, (st, lbl, gb_txt, mb, mins) in zip(rep["stepsReport"], expected_steps):
+        for got, (st, gb_txt, mb, mins) in zip(rep["stepsReport"], expected_steps):
             assert got["step"] == st
-            assert got["lbl"] == lbl
             assert gb_txt in got["hint"]
             assert got["savedDiskMb"] == mb
             assert got["savedMin"] == mins
@@ -399,5 +397,5 @@ def test_timeshift_slider_and_dark_reconnect_stepper_in_real_edge() -> None:
         assert rep["savedReconnect"] == 4
 
         assert rep["legacyState"]["val"] == "60"
-        assert rep["legacyState"]["lbl"] == "1h"
+        assert rep["legacyState"]["hasDuplicatePill"] is False
         assert "4 GB" in rep["legacyState"]["hint"]

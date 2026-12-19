@@ -23,6 +23,9 @@
     },
     detailSynopsisSeq: 0,
     myListTab: "favorites",
+    myListSearchQuery: "",
+    myListCache: null,
+    catalogSearchDebounceTimer: null,
     downloadsSearchQuery: "",
     downloadsDataCache: null,
     downloadsPollTimer: null,
@@ -62,6 +65,24 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function normalizeSearchText(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function tokenizeSearchQuery(query) {
+    return normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  }
+
+  function matchesAllSearchTokens(haystack, query) {
+    const tokens = tokenizeSearchQuery(query);
+    if (!tokens.length) return true;
+    const normHay = normalizeSearchText(haystack);
+    return tokens.every((tok) => normHay.includes(tok));
   }
 
   function fmtInt(n) {
@@ -345,41 +366,46 @@
     updateActiveSourceSidebarBadge();
   }
 
+  const TOPBAR_SEARCH_PLACEHOLDERS = {
+    home: "Buscar",
+    live: "Buscar canais...",
+    movies: "Buscar filmes...",
+    series: "Buscar séries...",
+    my_list: "Buscar favoritos...",
+    downloads: "Buscar downloads...",
+    lists: "Buscar listas...",
+    settings: "Buscar",
+    help: "Buscar",
+    detail: "Buscar",
+    search: "Buscar",
+    player: "Buscar",
+  };
+
   function updateTopbarSearchContext(section) {
     const topbar = document.getElementById("topbar");
     const form = document.getElementById("global-search-form");
     const input = document.getElementById("global-search-input");
-    const isSettings = section === "settings";
-    const isHelp = section === "help";
-    const isDownloads = section === "downloads";
-    const isLists = section === "lists";
-    const hideTopbar = isSettings || isHelp;
 
     if (topbar) {
-      topbar.classList.toggle("topbar-hidden", hideTopbar);
+      topbar.classList.remove("topbar-hidden");
     }
     if (form) {
-      form.classList.toggle("hidden", hideTopbar);
+      form.classList.remove("hidden");
     }
-    if (input) {
-      input.placeholder = "Buscar";
-      if (isDownloads) {
-        input.value = appState.downloadsSearchQuery || "";
-      } else if (isLists) {
-        input.value = appState.sourcesQuery || "";
-      } else if (section !== "search") {
-        if (appState.downloadsSearchQuery) {
-          appState.downloadsSearchQuery = "";
-          input.value = "";
-        } else if (input.value && prevSearchWasLocalList(input.value)) {
-          input.value = "";
-        }
-      }
-    }
-  }
+    if (!input) return;
 
-  function prevSearchWasLocalList(val) {
-    return Boolean(appState.sourcesQuery && val === appState.sourcesQuery);
+    input.placeholder = TOPBAR_SEARCH_PLACEHOLDERS[section] || "Buscar";
+    if (section === "live" || section === "movies" || section === "series") {
+      input.value = appState.catalog[section]?.search || "";
+    } else if (section === "my_list") {
+      input.value = appState.myListSearchQuery || "";
+    } else if (section === "downloads") {
+      input.value = appState.downloadsSearchQuery || "";
+    } else if (section === "lists") {
+      input.value = appState.sourcesQuery || "";
+    } else if (section !== "search") {
+      input.value = "";
+    }
   }
 
   async function refreshSourcesState() {
@@ -889,11 +915,23 @@
     stopViewTimers();
     const prevSection = appState.currentSection;
 
-    if (appState.currentSection === "downloads" && section !== "downloads") {
-      appState.downloadsSearchQuery = "";
-    }
-
-    if (section !== appState.currentSection) {
+    if (section !== prevSection) {
+      if (appState.catalogSearchDebounceTimer) {
+        clearTimeout(appState.catalogSearchDebounceTimer);
+        appState.catalogSearchDebounceTimer = null;
+      }
+      if (prevSection === "downloads") {
+        appState.downloadsSearchQuery = "";
+      } else if (prevSection === "lists") {
+        appState.sourcesQuery = "";
+      } else if (prevSection === "my_list") {
+        appState.myListSearchQuery = "";
+      } else if (prevSection === "live" || prevSection === "movies" || prevSection === "series") {
+        if (appState.catalog[prevSection]?.search) {
+          appState.catalog[prevSection].search = "";
+          appState.loadedRevision[prevSection] = 0;
+        }
+      }
       window.MirmidownApi.demote_thumbnails().catch(() => {});
     }
     appState.currentSection = section;
@@ -1414,9 +1452,6 @@
     view.innerHTML = `
       <div class="page-header">
         <h2 class="page-title"><span class="page-title-accent"></span>${esc(meta.title)}</h2>
-        <div style="width:280px;">
-          <input type="text" class="input" id="filter-${section}" placeholder="${esc(meta.placeholder)}" />
-        </div>
       </div>
       <div class="catalog-layout">
         <aside class="cat-sidebar" id="cats-${section}"></aside>
@@ -1442,16 +1477,6 @@
             loadMoreCatalogItems(section);
           }
         }, 120);
-      });
-    }
-
-    let debounce = null;
-    const input = view.querySelector(`#filter-${section}`);
-    if (input) {
-      input.addEventListener("input", () => {
-        st.search = input.value.trim();
-        clearTimeout(debounce);
-        debounce = setTimeout(() => loadCatalogItems(section), 200);
       });
     }
   }
@@ -1522,7 +1547,10 @@
 
     if (!st.items.length) {
       metaEl.textContent = "0 resultados";
-      grid.innerHTML = `<div class="surface-card" style="width:100%;">Nenhum item encontrado para "${esc(st.category)}".</div>`;
+      const emptyMsg = st.search
+        ? `Nenhum item encontrado para "${esc(st.search)}" em "${esc(st.category)}".`
+        : `Nenhum item encontrado para "${esc(st.category)}".`;
+      grid.innerHTML = `<div class="surface-card" style="width:100%;">${emptyMsg}</div>`;
       return;
     }
 
@@ -2262,57 +2290,44 @@
   /* =========================================================
      VIEW: MINHA LISTA (FAVORITOS + HISTORICO)
      ========================================================= */
-  async function renderMyListView() {
+  function renderMyListContent() {
     const view = document.getElementById("view-my_list");
-    if (!view) return;
-    const [favs, hist] = await Promise.all([
-      window.MirmidownApi.get_favorites(),
-      window.MirmidownApi.get_history(),
-    ]);
-    appState.loadedRevision.my_list = appState.revision;
+    const content = view?.querySelector("#my-list-content");
+    if (!view || !content || !appState.myListCache) return;
+
+    const { favs, hist } = appState.myListCache;
+    const query = String(appState.myListSearchQuery || "").trim();
+    const filteredFavs = query
+      ? favs.filter((i) => matchesAllSearchTokens(`${i.title || ""} ${i.category || ""} ${i.series_title || ""}`, query))
+      : favs;
+    const filteredHist = query
+      ? hist.filter((h) => matchesAllSearchTokens(`${h.title || ""} ${h.category || ""}`, query))
+      : hist;
+
+    const favTabBtn = view.querySelector('[data-ml-tab="favorites"]');
+    if (favTabBtn) favTabBtn.textContent = `Favoritos (${filteredFavs.length})`;
+    const histTabBtn = view.querySelector('[data-ml-tab="history"]');
+    if (histTabBtn) histTabBtn.textContent = `Histórico (${filteredHist.length})`;
 
     const isFavTab = appState.myListTab === "favorites";
-    view.innerHTML = `
-      <div class="page-header">
-        <h2 class="page-title"><span class="page-title-accent"></span>Favoritos</h2>
-        ${!isFavTab && hist.length ? `<button type="button" class="btn btn-danger btn-sm" id="clear-history-btn"><span class="btn-ico">${ico("delete")}</span><span>Limpar histórico</span></button>` : ""}
-      </div>
-      <div class="tab-bar">
-        <button type="button" class="tab-btn ${isFavTab ? "active" : ""}" data-ml-tab="favorites">Favoritos (${favs.length})</button>
-        <button type="button" class="tab-btn ${!isFavTab ? "active" : ""}" data-ml-tab="history">Histórico (${hist.length})</button>
-      </div>
-      <div id="my-list-content"></div>
-    `;
-
-    view.querySelectorAll("[data-ml-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        appState.myListTab = btn.getAttribute("data-ml-tab");
-        renderMyListView();
-      });
-    });
-
-    view.querySelector("#clear-history-btn")?.addEventListener("click", async () => {
-      await window.MirmidownApi.clear_history();
-      showToast("Histórico limpo.", "success");
-      appState.loadedRevision.home = 0;
-      renderMyListView();
-    });
-
-    const content = view.querySelector("#my-list-content");
     if (isFavTab) {
       if (!favs.length) {
         content.innerHTML = `<div class="surface-card">Você ainda não favoritou nenhum canal, filme ou série.</div>`;
+      } else if (!filteredFavs.length) {
+        content.innerHTML = `<div class="surface-card">Nenhum favorito encontrado para "${esc(query)}".</div>`;
       } else {
-        content.innerHTML = `<div class="card-grid">${favs.map((i) => mediaCardHtml(i, i.media_type === "live" ? "live" : "poster")).join("")}</div>`;
+        content.innerHTML = `<div class="card-grid">${filteredFavs.map((i) => mediaCardHtml(i, i.media_type === "live" ? "live" : "poster")).join("")}</div>`;
         bindCardInteractions(content, "my_list");
       }
     } else {
       if (!hist.length) {
         content.innerHTML = `<div class="surface-card">Nenhum item reproduzido recentemente.</div>`;
+      } else if (!filteredHist.length) {
+        content.innerHTML = `<div class="surface-card">Nenhum item do histórico encontrado para "${esc(query)}".</div>`;
       } else {
         content.innerHTML = `
           <div class="history-list">
-            ${hist
+            ${filteredHist
               .map((h) => `
                 <div class="history-row">
                   <div>
@@ -2350,6 +2365,46 @@
     }
   }
 
+  async function renderMyListView() {
+    const view = document.getElementById("view-my_list");
+    if (!view) return;
+    const [favs, hist] = await Promise.all([
+      window.MirmidownApi.get_favorites(),
+      window.MirmidownApi.get_history(),
+    ]);
+    appState.loadedRevision.my_list = appState.revision;
+    appState.myListCache = { favs: favs || [], hist: hist || [] };
+
+    const isFavTab = appState.myListTab === "favorites";
+    view.innerHTML = `
+      <div class="page-header">
+        <h2 class="page-title"><span class="page-title-accent"></span>Favoritos</h2>
+        ${!isFavTab && (hist || []).length ? `<button type="button" class="btn btn-danger btn-sm" id="clear-history-btn"><span class="btn-ico">${ico("delete")}</span><span>Limpar histórico</span></button>` : ""}
+      </div>
+      <div class="tab-bar">
+        <button type="button" class="tab-btn ${isFavTab ? "active" : ""}" data-ml-tab="favorites">Favoritos (${(favs || []).length})</button>
+        <button type="button" class="tab-btn ${!isFavTab ? "active" : ""}" data-ml-tab="history">Histórico (${(hist || []).length})</button>
+      </div>
+      <div id="my-list-content"></div>
+    `;
+
+    view.querySelectorAll("[data-ml-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.myListTab = btn.getAttribute("data-ml-tab");
+        renderMyListView();
+      });
+    });
+
+    view.querySelector("#clear-history-btn")?.addEventListener("click", async () => {
+      await window.MirmidownApi.clear_history();
+      showToast("Histórico limpo.", "success");
+      appState.loadedRevision.home = 0;
+      renderMyListView();
+    });
+
+    renderMyListContent();
+  }
+
   /* =========================================================
      VIEW: DOWNLOADS VOD (COM FILTRO LOCAL CONTEXTUAL NA TOPBAR)
      ========================================================= */
@@ -2362,20 +2417,16 @@
     const allTasks = data?.tasks || [];
     const queueTasks = allTasks.filter((t) => !isCompletedDownloadStatus(t.status));
     const allFiles = data?.local_files || [];
-    const q = String(rawQuery || "").trim().toLowerCase();
+    const q = String(rawQuery || "").trim();
     if (!q) {
       return { tasks: queueTasks, totalQueueCount: queueTasks.length, local_files: allFiles, query: "" };
     }
-    const tasks = queueTasks.filter((t) => {
-      const title = String(t.title || "").toLowerCase();
-      const dest = String(t.destination_path || "").toLowerCase();
-      return title.includes(q) || dest.includes(q);
-    });
-    const local_files = allFiles.filter((f) => {
-      const name = String(f.name || "").toLowerCase();
-      const path = String(f.path || "").toLowerCase();
-      return name.includes(q) || path.includes(q);
-    });
+    const tasks = queueTasks.filter((t) =>
+      matchesAllSearchTokens(`${t.title || ""} ${t.destination_path || ""}`, q)
+    );
+    const local_files = allFiles.filter((f) =>
+      matchesAllSearchTokens(`${f.name || ""} ${f.path || ""}`, q)
+    );
     return { tasks, totalQueueCount: queueTasks.length, local_files, query: q };
   }
 
@@ -2842,15 +2893,84 @@
   /* =========================================================
      VIEW: CONFIGURACOES E FONTES
      ========================================================= */
+  const COUNTRY_NAMES_PT = {
+    BR: "Brasil",
+    US: "Estados Unidos",
+    PT: "Portugal",
+    ES: "Espanha",
+    AR: "Argentina",
+    MX: "México",
+    GB: "Reino Unido",
+    UK: "Reino Unido",
+    FR: "França",
+    DE: "Alemanha",
+    IT: "Itália",
+    CA: "Canadá",
+    CO: "Colômbia",
+    CL: "Chile",
+    PE: "Peru",
+    UY: "Uruguai",
+    PY: "Paraguai",
+    NL: "Holanda",
+    BE: "Bélgica",
+    CH: "Suíça",
+    JP: "Japão",
+    KR: "Coreia do Sul",
+    TR: "Turquia",
+    PL: "Polônia",
+    RO: "Romênia",
+    RU: "Rússia",
+    AU: "Austrália",
+    VE: "Venezuela",
+    EC: "Equador",
+  };
+
+  const COUNTRY_FLAG_SVGS = {
+    BR: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#009B3A"/><polygon points="12,2.1 21.6,8 12,13.9 2.4,8" fill="#FEDF00"/><circle cx="12" cy="8" r="3.45" fill="#002776"/><path d="M8.75 7.45 Q12 6.0 15.25 8.15" fill="none" stroke="#FFFFFF" stroke-width="0.95" stroke-linecap="round"/></svg>`,
+    US: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#B22234"/><rect y="1.8" width="24" height="1.8" fill="#FFFFFF"/><rect y="5.4" width="24" height="1.8" fill="#FFFFFF"/><rect y="9" width="24" height="1.8" fill="#FFFFFF"/><rect y="12.6" width="24" height="1.8" fill="#FFFFFF"/><rect width="10.4" height="8.6" fill="#3C3B6E"/><circle cx="2.2" cy="2.1" r="0.6" fill="#FFFFFF"/><circle cx="5.2" cy="2.1" r="0.6" fill="#FFFFFF"/><circle cx="8.2" cy="2.1" r="0.6" fill="#FFFFFF"/><circle cx="3.7" cy="4.3" r="0.6" fill="#FFFFFF"/><circle cx="6.7" cy="4.3" r="0.6" fill="#FFFFFF"/><circle cx="2.2" cy="6.5" r="0.6" fill="#FFFFFF"/><circle cx="5.2" cy="6.5" r="0.6" fill="#FFFFFF"/><circle cx="8.2" cy="6.5" r="0.6" fill="#FFFFFF"/></svg>`,
+    PT: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="9.6" height="16" fill="#006600"/><rect x="9.6" width="14.4" height="16" fill="#FF0000"/><circle cx="9.6" cy="8" r="2.9" fill="#FFCC00"/><circle cx="9.6" cy="8" r="1.6" fill="#FFFFFF"/><rect x="8.8" y="6.8" width="1.6" height="2.4" rx="0.4" fill="#003399"/></svg>`,
+    ES: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#AA151B"/><rect y="4" width="24" height="8" fill="#F1BF00"/><rect x="5.2" y="6.2" width="2.2" height="3.2" rx="0.5" fill="#AA151B"/></svg>`,
+    AR: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#74ACDF"/><rect y="5.33" width="24" height="5.34" fill="#FFFFFF"/><circle cx="12" cy="8" r="1.8" fill="#F6B40E"/></svg>`,
+    MX: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#006847"/><rect x="8" width="8" height="16" fill="#FFFFFF"/><rect x="16" width="8" height="16" fill="#CE1126"/><circle cx="12" cy="8" r="1.8" fill="#8C5A2B"/></svg>`,
+    GB: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#012169"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#FFFFFF" stroke-width="3"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#C8102E" stroke-width="1.4"/><path d="M12,0 V16 M0,8 H24" stroke="#FFFFFF" stroke-width="4.4"/><path d="M12,0 V16 M0,8 H24" stroke="#C8102E" stroke-width="2.4"/></svg>`,
+    FR: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#0055A4"/><rect x="8" width="8" height="16" fill="#FFFFFF"/><rect x="16" width="8" height="16" fill="#EF4135"/></svg>`,
+    DE: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#000000"/><rect y="5.33" width="24" height="5.34" fill="#DD0000"/><rect y="10.66" width="24" height="5.34" fill="#FFCE00"/></svg>`,
+    IT: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#009246"/><rect x="8" width="8" height="16" fill="#FFFFFF"/><rect x="16" width="8" height="16" fill="#CE2B37"/></svg>`,
+    CA: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="6" height="16" fill="#FF0000"/><rect x="6" width="12" height="16" fill="#FFFFFF"/><rect x="18" width="6" height="16" fill="#FF0000"/><polygon points="12,3.4 13.1,6.4 15.8,6 13.9,8.3 14.9,10.6 12,9.4 9.1,10.6 10.1,8.3 8.2,6 10.9,6.4" fill="#FF0000"/></svg>`,
+    CO: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="8" fill="#FCD116"/><rect y="8" width="24" height="4" fill="#003893"/><rect y="12" width="24" height="4" fill="#CE1126"/></svg>`,
+    CL: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="8" fill="#FFFFFF"/><rect y="8" width="24" height="8" fill="#D52B1E"/><rect width="8" height="8" fill="#0039A6"/><polygon points="4,1.8 4.6,3.4 6.3,3.4 4.9,4.4 5.4,6 4,5 2.6,6 3.1,4.4 1.7,3.4 3.4,3.4" fill="#FFFFFF"/></svg>`,
+    PE: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#D91023"/><rect x="8" width="8" height="16" fill="#FFFFFF"/><rect x="16" width="8" height="16" fill="#D91023"/></svg>`,
+    UY: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#FFFFFF"/><rect y="1.78" width="24" height="1.78" fill="#0038A8"/><rect y="5.33" width="24" height="1.78" fill="#0038A8"/><rect y="8.89" width="24" height="1.78" fill="#0038A8"/><rect y="12.44" width="24" height="1.78" fill="#0038A8"/><rect width="8.6" height="8.6" fill="#FFFFFF"/><circle cx="4.3" cy="4.3" r="2.1" fill="#FCD116"/></svg>`,
+    PY: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#D52B1E"/><rect y="5.33" width="24" height="5.34" fill="#FFFFFF"/><rect y="10.66" width="24" height="5.34" fill="#0038A8"/><circle cx="12" cy="8" r="1.5" fill="none" stroke="#FCD116" stroke-width="0.9"/></svg>`,
+    NL: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#AE1C28"/><rect y="5.33" width="24" height="5.34" fill="#FFFFFF"/><rect y="10.66" width="24" height="5.34" fill="#21468B"/></svg>`,
+    BE: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#000000"/><rect x="8" width="8" height="16" fill="#FAE042"/><rect x="16" width="8" height="16" fill="#ED2939"/></svg>`,
+    CH: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#D52B1E"/><rect x="10.4" y="3.2" width="3.2" height="9.6" fill="#FFFFFF"/><rect x="7.2" y="6.4" width="9.6" height="3.2" fill="#FFFFFF"/></svg>`,
+    JP: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#FFFFFF"/><circle cx="12" cy="8" r="4.2" fill="#BC002D"/></svg>`,
+    KR: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#FFFFFF"/><path d="M12,4 A4,4 0 0,1 12,12 A2,2 0 0,1 12,8 A2,2 0 0,0 12,4 Z" fill="#CD2E3A"/><path d="M12,4 A4,4 0 0,0 12,12 A2,2 0 0,0 12,8 A2,2 0 0,1 12,4 Z" fill="#0047A0"/></svg>`,
+    TR: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#E30A17"/><circle cx="10.4" cy="8" r="4" fill="#FFFFFF"/><circle cx="11.5" cy="8" r="3.2" fill="#E30A17"/><polygon points="15.8,8 14.3,8.5 14.9,7.1 14.9,8.9 14.3,7.5" fill="#FFFFFF"/></svg>`,
+    PL: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="8" fill="#FFFFFF"/><rect y="8" width="24" height="8" fill="#DC143C"/></svg>`,
+    RO: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#002B7F"/><rect x="8" width="8" height="16" fill="#FCD116"/><rect x="16" width="8" height="16" fill="#CE1126"/></svg>`,
+    RU: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#FFFFFF"/><rect y="5.33" width="24" height="5.34" fill="#0039A6"/><rect y="10.66" width="24" height="5.34" fill="#D52B1E"/></svg>`,
+    AU: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#00008B"/><rect width="11" height="8" fill="#012169"/><path d="M0,0 L11,8 M11,0 L0,8" stroke="#FFFFFF" stroke-width="1.6"/><path d="M5.5,0 V8 M0,4 H11" stroke="#C8102E" stroke-width="1.3"/><circle cx="18" cy="4" r="0.9" fill="#FFFFFF"/><circle cx="19.8" cy="7.2" r="0.8" fill="#FFFFFF"/><circle cx="16.5" cy="8.2" r="0.8" fill="#FFFFFF"/><circle cx="18" cy="11.6" r="1.1" fill="#FFFFFF"/></svg>`,
+    VE: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#FFCC00"/><rect y="5.33" width="24" height="5.34" fill="#00247D"/><rect y="10.66" width="24" height="5.34" fill="#CF142B"/><circle cx="9.2" cy="8.4" r="0.45" fill="#FFFFFF"/><circle cx="10.6" cy="7.4" r="0.45" fill="#FFFFFF"/><circle cx="12" cy="7" r="0.45" fill="#FFFFFF"/><circle cx="13.4" cy="7.4" r="0.45" fill="#FFFFFF"/><circle cx="14.8" cy="8.4" r="0.45" fill="#FFFFFF"/></svg>`,
+    EC: `<svg class="country-flag-svg" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="8" fill="#FFD100"/><rect y="8" width="24" height="4" fill="#0072CE"/><rect y="12" width="24" height="4" fill="#EF3340"/><circle cx="12" cy="8" r="1.5" fill="#8C5A2B"/></svg>`,
+  };
+
+  const GLOBE_FALLBACK_SVG = `<svg class="country-flag-svg country-globe-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/></svg>`;
+
   function buildCountryBadgeHtml(src) {
-    const cc = String(src.country_code || "UNKNOWN").toUpperCase();
+    const rawCc = String(src.country_code || "UNKNOWN").trim().toUpperCase();
+    const cc = rawCc === "UK" ? "GB" : rawCc;
     if (src.is_brazilian || cc === "BR") {
-      return `<span class="country-badge br" title="Brasil (Prioridade 1)">BR</span>`;
+      return `<span class="country-badge br" data-country-code="BR" title="Brasil (BR)" aria-label="Brasil (BR)">${COUNTRY_FLAG_SVGS.BR}</span>`;
     }
     if (cc && cc !== "UNKNOWN") {
-      return `<span class="country-badge intl" title="Internacional (${esc(cc)})">${esc(cc)}</span>`;
+      const name = COUNTRY_NAMES_PT[cc];
+      const titleText = name ? `${name} (${cc})` : `Internacional (${cc})`;
+      const svg = COUNTRY_FLAG_SVGS[cc] || GLOBE_FALLBACK_SVG;
+      return `<span class="country-badge intl" data-country-code="${esc(cc)}" title="${esc(titleText)}" aria-label="${esc(titleText)}">${svg}</span>`;
     }
-    return `<span class="country-badge unknown" title="País não identificado">N/D</span>`;
+    return `<span class="country-badge unknown" data-country-code="UNKNOWN" title="País não identificado" aria-label="País não identificado">${GLOBE_FALLBACK_SVG}</span>`;
   }
 
   function isBrazilianSource(src) {
@@ -2883,7 +3003,7 @@
     }
 
     const filterKey = appState.sourcesFilter || "all";
-    const rawQuery = String(appState.sourcesQuery || "").trim().toLowerCase();
+    const rawQuery = String(appState.sourcesQuery || "").trim();
 
     const filtered = allSources.filter((src) => {
       if (filterKey === "br" && !isBrazilianSource(src)) return false;
@@ -2899,9 +3019,8 @@
           src.country_code,
         ]
           .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(rawQuery)) return false;
+          .join(" ");
+        if (!matchesAllSearchTokens(hay, rawQuery)) return false;
       }
       return true;
     });
@@ -3015,10 +3134,10 @@
                   <span class="btn-ico${vis.spin ? " animate-spin" : ""}">${ico(vis.btnIcon)}</span>
                   <span>${esc(vis.btnLabel)}</span>
                 </button>
-                <button type="button" class="btn btn-secondary btn-icon btn-sm" data-edit-src="${src.id}" title="Editar fonte">
+                <button type="button" class="source-icon-btn source-icon-btn-edit" data-edit-src="${src.id}" title="Editar fonte" aria-label="Editar fonte">
                   <span class="btn-ico">${ico("settings")}</span>
                 </button>
-                <button type="button" class="btn btn-danger btn-icon btn-sm" data-del-src="${src.id}" title="Excluir fonte">
+                <button type="button" class="source-icon-btn source-icon-btn-delete" data-del-src="${src.id}" title="Excluir fonte" aria-label="Excluir fonte">
                   <span class="btn-ico">${ico("delete")}</span>
                 </button>
               </div>
@@ -3243,17 +3362,6 @@
               <span class="pill-count">${fmtInt(viewData.counts.valid)}</span>
             </button>
           </div>
-          <div class="sources-filter-search-wrap">
-            <span class="sources-filter-search-ico">${ico("search")}</span>
-            <input
-              id="sources-filter-search"
-              type="search"
-              class="input sources-filter-search-input"
-              placeholder="Filtrar por nome, perfil ou servidor..."
-              value="${esc(appState.sourcesQuery)}"
-              autocomplete="off"
-            />
-          </div>
         </div>
 
         <div class="table-wrap">
@@ -3307,20 +3415,12 @@
     bindSettingsTableRowEvents(view);
     bindSettingsExpandToggle(view);
 
-    // Barra de filtros rapidos e busca local das fontes
+    // Barra de filtros rapidos das fontes (busca textual unificada na topbar central)
     view.querySelectorAll(".source-filter-pill[data-src-filter]").forEach((pill) => {
       pill.addEventListener("click", () => {
         appState.sourcesFilter = pill.getAttribute("data-src-filter") || "all";
         refreshSettingsTableLive();
       });
-    });
-    view.querySelector("#sources-filter-search")?.addEventListener("input", (ev) => {
-      appState.sourcesQuery = String(ev.target.value || "");
-      const topInput = document.getElementById("global-search-input");
-      if (topInput && appState.currentSection === "lists" && document.activeElement !== topInput) {
-        topInput.value = appState.sourcesQuery;
-      }
-      refreshSettingsTableLive();
     });
 
     // Toolbar de fontes
@@ -3520,7 +3620,6 @@
           <div class="form-field ts-duration-field ${initTsEnabled ? "" : "is-disabled"}" id="pref-ts-duration-wrap">
             <div class="dl-ctrl-speed-head">
               <label class="dl-ctrl-label" for="pref-ts-duration">Duração do Timeshift</label>
-              <span class="dl-speed-badge" id="pref-ts-duration-label">${esc(formatTimeshiftDurationLabel(initTsMinutes))}</span>
             </div>
             <div class="dl-slider-wrap">
               <input id="pref-ts-duration" class="dl-speed-slider" type="range" min="30" max="120" step="30" value="${initTsMinutes}" ${initTsEnabled ? "" : "disabled"} aria-label="Duração do Timeshift" />
@@ -3613,9 +3712,8 @@
     const tsEnabledSel = view.querySelector("#pref-ts-enabled");
     const tsWrap = view.querySelector("#pref-ts-duration-wrap");
     const tsSliderEl = view.querySelector("#pref-ts-duration");
-    const tsLabelEl = view.querySelector("#pref-ts-duration-label");
     const tsHintEl = view.querySelector("#pref-ts-duration-hint");
-    updateTimeshiftSliderVisual(tsSliderEl, tsLabelEl, tsHintEl, initTsMinutes);
+    updateTimeshiftSliderVisual(tsSliderEl, null, tsHintEl, initTsMinutes);
 
     const syncTsEnabledVisual = () => {
       const enabled = tsEnabledSel ? tsEnabledSel.value === "1" : true;
@@ -3624,7 +3722,7 @@
     };
     tsEnabledSel?.addEventListener("change", syncTsEnabledVisual);
     tsSliderEl?.addEventListener("input", () => {
-      updateTimeshiftSliderVisual(tsSliderEl, tsLabelEl, tsHintEl, tsSliderEl.value);
+      updateTimeshiftSliderVisual(tsSliderEl, null, tsHintEl, tsSliderEl.value);
     });
 
     // Preferencias do Player
@@ -4077,36 +4175,63 @@
       }
     });
 
-    // Busca contextual por aba (Downloads e Listas filtram localmente; demais abas pesquisam catalogo IPTV)
+    // Busca contextual unificada por aba na barra superior central
     const searchInput = document.getElementById("global-search-input");
     searchInput?.addEventListener("input", () => {
-      if (appState.currentSection === "downloads") {
-        appState.downloadsSearchQuery = searchInput.value || "";
+      const sec = appState.currentSection;
+      const val = searchInput.value || "";
+      if (sec === "live" || sec === "movies" || sec === "series") {
+        appState.catalog[sec].search = val.trim();
+        if (appState.catalogSearchDebounceTimer) {
+          clearTimeout(appState.catalogSearchDebounceTimer);
+        }
+        appState.catalogSearchDebounceTimer = setTimeout(() => {
+          appState.catalogSearchDebounceTimer = null;
+          loadCatalogItems(sec);
+        }, 200);
+      } else if (sec === "my_list") {
+        appState.myListSearchQuery = val;
+        if (appState.myListCache) {
+          renderMyListContent();
+        } else {
+          renderMyListView();
+        }
+      } else if (sec === "downloads") {
+        appState.downloadsSearchQuery = val;
         if (appState.downloadsDataCache) {
           renderDownloadsFromData(appState.downloadsDataCache);
         } else {
           renderDownloadsView();
         }
-      } else if (appState.currentSection === "lists") {
-        appState.sourcesQuery = searchInput.value || "";
-        const localSearch = document.getElementById("sources-filter-search");
-        if (localSearch && document.activeElement !== localSearch) {
-          localSearch.value = appState.sourcesQuery;
-        }
+      } else if (sec === "lists") {
+        appState.sourcesQuery = val;
         refreshSettingsTableLive();
       }
     });
 
     document.getElementById("global-search-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const sec = appState.currentSection;
       const q = searchInput?.value || "";
-      if (appState.currentSection === "settings") {
+      if (sec === "live" || sec === "movies" || sec === "series") {
+        if (appState.catalogSearchDebounceTimer) {
+          clearTimeout(appState.catalogSearchDebounceTimer);
+          appState.catalogSearchDebounceTimer = null;
+        }
+        appState.catalog[sec].search = q.trim();
+        await loadCatalogItems(sec);
         return;
       }
-      if (appState.currentSection === "help") {
+      if (sec === "my_list") {
+        appState.myListSearchQuery = q;
+        if (appState.myListCache) {
+          renderMyListContent();
+        } else {
+          await renderMyListView();
+        }
         return;
       }
-      if (appState.currentSection === "downloads") {
+      if (sec === "downloads") {
         appState.downloadsSearchQuery = q;
         if (appState.downloadsDataCache) {
           renderDownloadsFromData(appState.downloadsDataCache);
@@ -4115,10 +4240,8 @@
         }
         return;
       }
-      if (appState.currentSection === "lists") {
+      if (sec === "lists") {
         appState.sourcesQuery = q;
-        const localSearch = document.getElementById("sources-filter-search");
-        if (localSearch) localSearch.value = q;
         refreshSettingsTableLive();
         return;
       }

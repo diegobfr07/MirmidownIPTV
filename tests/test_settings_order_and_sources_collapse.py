@@ -68,10 +68,10 @@ def test_settings_preferences_before_sources_contracts_and_shielding() -> None:
         'id="btn-export-valid"',
         'id="btn-clean-errors"',
         'id="sources-filter-bar"',
-        'id="sources-filter-search"',
         'id="settings-sources-footer"',
     ):
         assert req_id in lists_body, f"Elemento esperado ausente em Listas: {req_id}"
+    assert 'id="sources-filter-search"' not in lists_body
 
     # 4. Filtros rapidos e limite padrao de 15 maiores listas
     assert "SETTINGS_SOURCES_COLLAPSED_LIMIT = 15" in app_js
@@ -312,9 +312,10 @@ def test_settings_top15_collapse_active_promotion_expand_and_filters_in_real_bli
               document.querySelector('.source-filter-pill[data-src-filter="valid"]').click();
               const validTotalCount = getRows().length;
 
-              // Busca textual no filtro "Todas"
+              // Busca textual no filtro "Todas" via barra unificada da topbar
               document.querySelector('.source-filter-pill[data-src-filter="all"]').click();
-              const searchInput = document.getElementById("sources-filter-search");
+              const hasDuplicateSearch = Boolean(document.getElementById("sources-filter-search"));
+              const searchInput = document.getElementById("global-search-input");
               searchInput.value = "servidor-especial-42";
               searchInput.dispatchEvent(new Event("input", {{ bubbles: true }}));
               const searchRows = getRows();
@@ -331,6 +332,7 @@ def test_settings_top15_collapse_active_promotion_expand_and_filters_in_real_bli
                 dlTop: dlRect.top,
                 settingsHasSourcesTable,
                 listsHasSourcesCard,
+                hasDuplicateSearch,
                 initialCount: initialRows.length,
                 initialFirstId,
                 initialFirstHasActiveClass,
@@ -396,6 +398,7 @@ def test_settings_top15_collapse_active_promotion_expand_and_filters_in_real_bli
         assert data["prefTop"] < data["dlTop"], f"Preferencias deve ficar acima de Downloads VOD: {data}"
         assert data["settingsHasSourcesTable"] is False
         assert data["listsHasSourcesCard"] is True
+        assert data["hasDuplicateSearch"] is False
         assert data["initialCount"] == 15
         assert data["initialFirstId"] == 40  # Fonte ativa fixada em 1o lugar no modo recolhido!
         assert data["initialFirstHasActiveClass"] is True
