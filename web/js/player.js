@@ -18,6 +18,7 @@
 
   const state = {
     active: false,
+    miniMode: false,
     returnSection: "home",
     returnContext: null,
     currentItem: null,
@@ -67,6 +68,7 @@
     transparentOverlay: false,
     controlsHidden: false,
     lastViewportSig: "",
+    lastMiniViewportSig: "",
     manualStopRequested: false,
     eofHandledSessionId: null,
     nextEpLookupInFlight: false,
@@ -125,10 +127,51 @@
     els.settingsPopover = document.getElementById("player-settings-popover");
     els.settingsMain = document.getElementById("player-settings-main");
     els.settingsSub = document.getElementById("player-settings-sub");
+    els.miniShell = document.getElementById("mini-player-shell");
+    els.miniBar = document.getElementById("mini-player-bar");
+    els.miniTitle = document.getElementById("mini-player-title");
+    els.miniLiveDot = document.getElementById("mini-player-live-dot");
+    els.miniPlayBtn = document.getElementById("mini-player-play-btn");
+    els.miniExpandBtn = document.getElementById("mini-player-expand-btn");
+    els.miniCloseBtn = document.getElementById("mini-player-close-btn");
+    els.miniVideoSlot = document.getElementById("mini-player-video-slot");
+  }
+
+  function updateMiniPlayerMeta() {
+    if (els.miniTitle) {
+      els.miniTitle.textContent = (els.title && els.title.textContent) || state.currentItem?.title || "Reproduzindo";
+    }
+    if (els.miniLiveDot) {
+      els.miniLiveDot.classList.toggle("hidden", !state.isLive);
+    }
+  }
+
+  async function syncMiniViewport(force = false) {
+    if (!state.active || !state.miniMode || !window.MirmidownApi || typeof window.MirmidownApi.set_mini_player_mode !== "function") {
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    if (els.miniVideoSlot) {
+      const rect = els.miniVideoSlot.getBoundingClientRect();
+      const rw = Math.round(rect.width);
+      const rh = Math.round(rect.height);
+      const rl = Math.round(rect.left);
+      const rt = Math.round(rect.top);
+      if (rw > 2 && rh > 2) {
+        const sig = `${rl}:${rt}:${rw}:${rh}:${dpr.toFixed(2)}`;
+        if (!force && sig === state.lastMiniViewportSig) return;
+        state.lastMiniViewportSig = sig;
+        await window.MirmidownApi.set_mini_player_mode(true, rect.left, rect.top, rect.width, rect.height, dpr).catch(() => {});
+        return;
+      }
+    }
+    if (force) {
+      await window.MirmidownApi.set_mini_player_mode(true, null, null, null, null, dpr).catch(() => {});
+    }
   }
 
   async function syncViewport(force = false) {
-    if (!state.active || !els.viewport) return;
+    if (!state.active || state.miniMode || !els.viewport) return;
     const rect = els.viewport.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const rw = Math.round(rect.width);
@@ -1057,16 +1100,25 @@
   }
 
   function renderPlayPauseButton(paused, force = false) {
-    if (!els.playPauseBtn) return;
+    if (!els.playPauseBtn && !els.miniPlayBtn) return;
     const isPaused = Boolean(paused);
     // Evita reescrever innerHTML a cada polling de 250ms (impede cancelamento de clique entre mousedown e mouseup)
     if (!force && state.renderedPausedState === isPaused) return;
     state.renderedPausedState = isPaused;
     const label = isPaused ? "Reproduzir" : "Pausar";
-    els.playPauseBtn.innerHTML = `<span class="btn-ico">${window.MirmidownIcons.get(isPaused ? "play" : "pause")}</span>`;
-    els.playPauseBtn.title = `${label} (Espaço)`;
-    els.playPauseBtn.setAttribute("aria-label", label);
-    els.playPauseBtn.classList.toggle("is-paused", isPaused);
+    const iconHtml = `<span class="btn-ico">${window.MirmidownIcons.get(isPaused ? "play" : "pause")}</span>`;
+    if (els.playPauseBtn) {
+      els.playPauseBtn.innerHTML = iconHtml;
+      els.playPauseBtn.title = `${label} (Espaço)`;
+      els.playPauseBtn.setAttribute("aria-label", label);
+      els.playPauseBtn.classList.toggle("is-paused", isPaused);
+    }
+    if (els.miniPlayBtn) {
+      els.miniPlayBtn.innerHTML = iconHtml;
+      els.miniPlayBtn.title = label;
+      els.miniPlayBtn.setAttribute("aria-label", label);
+      els.miniPlayBtn.classList.toggle("is-paused", isPaused);
+    }
   }
 
   function renderMuteButton(muted, force = false) {
@@ -1254,11 +1306,15 @@
         const hadBaseline = state.lastDoubleClickSeq >= 0 && state.pollBaselineReady;
         state.lastDoubleClickSeq = nativeDblSeq;
         if (hadBaseline) {
-          window.MirmidownApi.toggle_fullscreen()
-            .then((fsRes) => {
-              if (fsRes && fsRes.ok) updateFullscreenUI(fsRes.fullscreen);
-            })
-            .catch(() => {});
+          if (state.miniMode) {
+            expandFromMiniPlayer().catch(() => {});
+          } else {
+            window.MirmidownApi.toggle_fullscreen()
+              .then((fsRes) => {
+                if (fsRes && fsRes.ok) updateFullscreenUI(fsRes.fullscreen);
+              })
+              .catch(() => {});
+          }
         }
       }
       const nativeResizeSeq = Number(st.window_resize_seq) || 0;
@@ -1268,8 +1324,12 @@
         if (hadBaseline) {
           requestAnimationFrame(() =>
             requestAnimationFrame(() => {
-              syncViewport(true);
-              if (state.isFullscreen) updateFullscreenHudOverlay();
+              if (state.miniMode) {
+                syncMiniViewport(true);
+              } else {
+                syncViewport(true);
+                if (state.isFullscreen) updateFullscreenHudOverlay();
+              }
             })
           );
         }
@@ -1428,10 +1488,12 @@
         handleNaturalSeriesEof(st.session_id);
       }
 
-      if (state.isPlaying && !state.hideTimer && !state.controlsHidden && !state.nextEpCardVisible) {
-        scheduleAutoHide();
-      } else if (!state.isPlaying && state.controlsHidden) {
-        showControls();
+      if (!state.miniMode) {
+        if (state.isPlaying && !state.hideTimer && !state.controlsHidden && !state.nextEpCardVisible) {
+          scheduleAutoHide();
+        } else if (!state.isPlaying && state.controlsHidden) {
+          showControls();
+        }
       }
     } catch (_err) {
       // ignora erro transitorio de polling
@@ -1475,6 +1537,14 @@
     state.eofHandledSessionId = null;
     state.nextEpLookupInFlight = false;
     cancelNextEpisodeCountdown();
+    if (state.miniMode) {
+      state.miniMode = false;
+      state.lastMiniViewportSig = "";
+      if (els.miniShell) els.miniShell.classList.add("hidden");
+      if (window.MirmidownApi && typeof window.MirmidownApi.set_mini_player_mode === "function") {
+        await window.MirmidownApi.set_mini_player_mode(false).catch(() => {});
+      }
+    }
     state.active = true;
     document.documentElement?.classList?.add("player-active");
     document.body?.classList?.add("player-active");
@@ -1553,13 +1623,66 @@
     updateFavButton();
   }
 
+  async function enterMiniPlayer() {
+    if (!state.active) return false;
+    if (state.miniMode) {
+      updateMiniPlayerMeta();
+      await syncMiniViewport(false);
+      return true;
+    }
+    if (state.isFullscreen) {
+      if (window.MirmidownApi && typeof window.MirmidownApi.toggle_fullscreen === "function") {
+        await window.MirmidownApi.toggle_fullscreen(false).catch(() => {});
+      }
+      updateFullscreenUI(false);
+    }
+    cancelNextEpisodeCountdown();
+    closeAllDropups(true);
+    clearAutoHide();
+    state.miniMode = true;
+    state.lastMiniViewportSig = "";
+    state.lastViewportSig = "";
+    document.documentElement?.classList?.remove("player-active");
+    document.body?.classList?.remove("player-active");
+    if (els.miniShell) els.miniShell.classList.remove("hidden");
+    updateMiniPlayerMeta();
+    renderPlayPauseButton(state.isPaused, true);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await syncMiniViewport(true);
+    return true;
+  }
+
+  async function expandFromMiniPlayer() {
+    if (!state.active || !state.miniMode) return false;
+    if (els.miniShell) els.miniShell.classList.add("hidden");
+    state.miniMode = false;
+    state.lastMiniViewportSig = "";
+    state.lastViewportSig = "";
+    if (window.MirmidownApi && typeof window.MirmidownApi.set_mini_player_mode === "function") {
+      await window.MirmidownApi.set_mini_player_mode(false).catch(() => {});
+    }
+    document.documentElement?.classList?.add("player-active");
+    document.body?.classList?.add("player-active");
+    if (window.MirmidownApp && typeof window.MirmidownApp.activatePlayerView === "function") {
+      window.MirmidownApp.activatePlayerView();
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await syncViewport(true);
+    showControls();
+    return true;
+  }
+
   async function closePlayer(navigateBack = true) {
     if (!state.active) return;
     const returnCtx = state.returnContext;
+    const wasMini = state.miniMode;
     state.returnContext = null;
     state.manualStopRequested = true;
     cancelNextEpisodeCountdown();
     state.active = false;
+    state.miniMode = false;
+    state.lastMiniViewportSig = "";
+    if (els.miniShell) els.miniShell.classList.add("hidden");
     document.documentElement?.classList?.remove("player-active");
     document.body?.classList?.remove("player-active");
     exitManualLiveTimeshift();
@@ -1568,6 +1691,9 @@
     clearAutoHide();
     closeAllDropups(true);
     updateFullscreenUI(false);
+    if (wasMini && window.MirmidownApi && typeof window.MirmidownApi.set_mini_player_mode === "function") {
+      await window.MirmidownApi.set_mini_player_mode(false).catch(() => {});
+    }
     hideViewport();
     await window.MirmidownApi.stop_playback().catch(() => {});
     if (navigateBack && window.MirmidownApp) {
@@ -1633,6 +1759,25 @@
     els.playPauseBtn.addEventListener("click", () => {
       togglePlayPauseOptimistic();
     });
+
+    if (els.miniPlayBtn) {
+      els.miniPlayBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        togglePlayPauseOptimistic();
+      });
+    }
+    if (els.miniExpandBtn) {
+      els.miniExpandBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        expandFromMiniPlayer().catch(() => {});
+      });
+    }
+    if (els.miniCloseBtn) {
+      els.miniCloseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closePlayer(false);
+      });
+    }
 
     if (els.seekBackBtn) {
       els.seekBackBtn.addEventListener("click", () => {
@@ -1810,17 +1955,26 @@
 
     // ResizeObserver garante alinhamento pixel-perfect do HWND nativo do libmpv sem disparos redundantes
     state.resizeObserver = new ResizeObserver(() => {
-      if (state.active) syncViewportBounds(false);
+      if (!state.active) return;
+      if (state.miniMode) syncMiniViewport(false);
+      else syncViewportBounds(false);
     });
     if (els.viewport) {
       state.resizeObserver.observe(els.viewport);
+    }
+    if (els.miniVideoSlot) {
+      state.resizeObserver.observe(els.miniVideoSlot);
     }
     window.addEventListener("resize", () => {
       if (state.active) {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
-            syncViewport(true);
-            if (state.isFullscreen) updateFullscreenHudOverlay();
+            if (state.miniMode) {
+              syncMiniViewport(true);
+            } else {
+              syncViewport(true);
+              if (state.isFullscreen) updateFullscreenHudOverlay();
+            }
           })
         );
       }
@@ -1833,7 +1987,7 @@
 
     // Atalhos de teclado durante a reproducao
     window.addEventListener("keydown", async (e) => {
-      if (!state.active) return;
+      if (!state.active || state.miniMode) return;
       const target = e.target;
       if (
         target &&
@@ -1879,7 +2033,10 @@
     openItem,
     openLocalFile,
     closePlayer,
+    enterMiniPlayer,
+    expandFromMiniPlayer,
     isActive: () => state.active,
+    isMiniMode: () => state.miniMode,
     getUiOpenKind: () => state.uiOpenKind,
     getSettingsMenuState: () => ({
       open: state.uiOpenKind === "settings",

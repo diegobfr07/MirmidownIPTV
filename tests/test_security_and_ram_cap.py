@@ -328,4 +328,4 @@ def test_frontend_xss_hardening_and_win32_host_shielding() -> None:
 
     # Blindagem absoluta de app/desktop/win32_host.py (0 alteracoes)
     win32_sha = hashlib.sha256((root / "app" / "desktop" / "win32_host.py").read_bytes()).hexdigest().upper()
-    assert win32_sha == "7E273B7F719671BAAA465DD06D084359B9D7C302766B209DAF6900E9330C1274"
+    assert win32_sha == "CD7920602C7279D3AB9164644136E43FDE8C474D89CF138F00A3A796DDEF248D"

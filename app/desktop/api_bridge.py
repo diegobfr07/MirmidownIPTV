@@ -2043,6 +2043,7 @@ class ApiBridge:
                     self._engine.current_duration,
                 )
             self._engine.stop()
+        self._mpv_host.set_mini_player(False)
         self._mpv_host.hide()
         self._current_item = None
         self._current_is_live = False
@@ -2120,7 +2121,7 @@ class ApiBridge:
 
     def _get_active_video_aspect_ratio(self) -> float | None:
         """Retorna o aspect ratio efetivo do video em reproducao (override explicito ou dwidth/dheight do libmpv)."""
-        if self._engine is None or not self._mpv_host.is_visible:
+        if self._engine is None or not self._mpv_host.is_visible or self._mpv_host.is_mini_player_active:
             return None
         snap = self._engine.get_cached_state()
         aspect_mode = str(snap.get("aspect") or self._current_aspect or "auto").strip().lower()
@@ -2151,6 +2152,23 @@ class ApiBridge:
         scale = max(0.5, float(dpr or 1.0))
         self._mpv_host.set_viewport(x * scale, y * scale, width * scale, height * scale, visible=bool(visible))
         return {"ok": True}
+
+    def set_mini_player_mode(
+        self,
+        enabled: bool,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        dpr: float = 1.0,
+    ) -> dict[str, Any]:
+        """Ativa/desativa o Mini Player no canto inferior direito sem parar a reproducao."""
+        en = bool(enabled)
+        self.close_native_player_menu(clear_guard=True)
+        if en and self._is_fullscreen:
+            self.toggle_fullscreen(False)
+        self._mpv_host.set_mini_player(en, x=x, y=y, width=width, height=height, dpr=dpr)
+        return {"ok": True, "mini_player": en}
 
     def set_fullscreen_hud_insets(self, top_px: float = 0.0, bottom_px: float = 0.0, dpr: float = 1.0) -> dict[str, Any]:
         """Atualiza apenas o recorte de sobreposicao do HUD em tela cheia sem alterar SetBounds do HWND."""
@@ -2482,6 +2500,7 @@ class ApiBridge:
                 "native_popup_open": popup_open,
                 "active_menu_kind": active_menu_kind,
                 "transparent_overlay": bool(self._mpv_host.is_transparent_overlay_active),
+                "mini_player": bool(self._mpv_host.is_mini_player_active),
             }
         snap = self._engine.get_cached_state()
         snap["is_live"] = self._current_is_live
@@ -2494,6 +2513,7 @@ class ApiBridge:
         snap["native_popup_open"] = popup_open
         snap["active_menu_kind"] = active_menu_kind
         snap["transparent_overlay"] = bool(self._mpv_host.is_transparent_overlay_active)
+        snap["mini_player"] = bool(self._mpv_host.is_mini_player_active)
         return snap
 
     def get_playback_state(self) -> dict[str, Any]:
@@ -2567,6 +2587,7 @@ class ApiBridge:
 
         self._ram_watchdog.stop()
         self._telemetry_service.stop()
+        self._mpv_host.set_mini_player(False)
         self._mpv_host.hide()
         self._playlist_analyzer.shutdown()
         self._thumb_cache.shutdown()

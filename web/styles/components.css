@@ -4699,3 +4699,118 @@ input[type="number"]::-webkit-outer-spin-button {
     transition: none;
   }
 }
+
+/* --- Mini Player flutuante (canto inferior direito ao trocar de aba) --- */
+.mini-player-shell {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 340px;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  background: #0c0a14;
+}
+
+.mini-player-shell.hidden {
+  display: none;
+}
+
+.mini-player-bar {
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  padding: 0 8px 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: linear-gradient(180deg, #1b142e 0%, #130e22 100%);
+  border: none;
+  user-select: none;
+}
+
+.mini-player-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mini-player-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+}
+
+.mini-player-live-dot.hidden {
+  display: none;
+}
+
+.mini-player-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f3f0ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-player-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.mini-player-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: rgba(243, 240, 255, 0.85);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mini-player-btn .btn-ico {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-player-btn .btn-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mini-player-btn:hover {
+  color: #ffffff;
+  background: rgba(139, 92, 246, 0.22);
+}
+
+.mini-player-close-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+}
+
+.mini-player-video-slot {
+  width: 340px;
+  height: 192px;
+  background: #000000;
+  pointer-events: none;
+}

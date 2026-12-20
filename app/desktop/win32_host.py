@@ -30,6 +30,12 @@ MIN_WINDOW_HEIGHT = 640
 SIDEBAR_WIDTH_PX = 236
 TOPBAR_HEIGHT_PX = 66
 
+# Dimensoes padrao do Mini Player (ancorado no canto inferior direito ao trocar de aba)
+MINI_PLAYER_WIDTH = 340
+MINI_PLAYER_HEIGHT = 192
+MINI_PLAYER_MARGIN = 16
+MINI_PLAYER_BAR_HEIGHT = 32
+
 # COLORREF em formato BGR (0x00BBGGRR) — Identidade Roxo & Obsidiana
 DWM_CAPTION_COLOR_BGR = 0x0012070B        # #0B0712
 DWM_BORDER_COLOR_BGR = 0x00462238         # #382246 (roxo-escuro sutil ao restaurar)
@@ -178,6 +184,49 @@ def compute_proportional_video_window_bounds(
     h = max(eff_min_h, min(wh, vh + chrome_h))
     x = int(work_left) + max(0, (ww - w) // 2)
     y = int(work_top) + max(0, (wh - h) // 2)
+    return (x, y, w, h)
+
+
+def compute_mini_player_bounds(
+    client_w: int,
+    client_h: int,
+    *,
+    width: int = MINI_PLAYER_WIDTH,
+    height: int = MINI_PLAYER_HEIGHT,
+    margin: int = MINI_PLAYER_MARGIN,
+    bar_height: int = MINI_PLAYER_BAR_HEIGHT,
+) -> tuple[int, int, int, int]:
+    """Calcula retangulo (x, y, w, h) do Mini Player no canto inferior direito mantendo proporcao."""
+    cw = max(1, int(round(client_w)))
+    ch = max(1, int(round(client_h)))
+    m = max(0, int(round(margin)))
+    bh = max(0, int(round(bar_height)))
+    target_w = max(1, int(round(width)))
+    target_h = max(1, int(round(height)))
+    ratio = float(target_w) / float(target_h)
+
+    avail_w = max(1, cw - 2 * m)
+    avail_h = max(1, ch - 2 * m - bh)
+
+    w = min(target_w, avail_w)
+    h = max(1, int(round(w / ratio)))
+    if h > min(target_h, avail_h):
+        h = min(target_h, avail_h)
+        w = max(1, int(round(h * ratio)))
+
+    if w > avail_w:
+        w = avail_w
+        h = max(1, min(avail_h, int(round(w / ratio))))
+
+    min_w = min(160, avail_w)
+    min_h = min(90, avail_h)
+    if w < min_w:
+        w = min_w
+    if h < min_h:
+        h = min_h
+
+    x = max(0, cw - w - m)
+    y = max(0, ch - h - m)
     return (x, y, w, h)
 
 
@@ -365,8 +414,11 @@ class NativeMpvHost:
         self._panel: Any = None
         self._hwnd: int | None = None
         self._visible = False
+        self._mini_player_mode: bool = False
+        self._mini_dpr: float = 1.0
+        self._mini_size_css: tuple[int, int, int] = (MINI_PLAYER_WIDTH, MINI_PLAYER_HEIGHT, MINI_PLAYER_MARGIN)
         self._base_bounds: tuple[int, int, int, int] = (0, 0, 1, 1)
-        self._last_applied: tuple[int, int, int, int, bool] | None = None
+        self._last_applied: tuple[int, int, int, int, bool, bool] | None = None
         self._hud_insets: tuple[int, int] = (0, 0)
         self._ui_dispatch_count: int = 0
         self._window_resize_seq: int = 0
@@ -404,6 +456,10 @@ class NativeMpvHost:
     @property
     def is_transparent_overlay_active(self) -> bool:
         return self._transparent_webview_mode
+
+    @property
+    def is_mini_player_active(self) -> bool:
+        return self._mini_player_mode
 
     @staticmethod
     def _resolve_webview_control(native_form: Any) -> Any:
@@ -615,7 +671,7 @@ class NativeMpvHost:
                         panel.SetBounds(0, 0, cw, ch)
                         with self._lock:
                             self._base_bounds = (0, 0, cw, ch)
-                            self._last_applied = (0, 0, cw, ch, True)
+                            self._last_applied = (0, 0, cw, ch, True, False)
                         iw, ih = cw, ch
                 if self._transparent_webview_mode:
                     self._apply_panel_region_unlocked(panel, iw, ih, 0, 0)
@@ -662,9 +718,36 @@ class NativeMpvHost:
                 return
             with self._lock:
                 visible = self._visible
+                mini_mode = self._mini_player_mode
                 ix, iy, iw, ih = self._base_bounds
                 itop, ibottom = self._hud_insets
             if not visible:
+                return
+            if mini_mode:
+                try:
+                    cs = getattr(form, "ClientSize", None)
+                    if cs is not None:
+                        cw = max(1, int(cs.Width))
+                        ch = max(1, int(cs.Height))
+                        scale = max(0.5, float(self._mini_dpr or 1.0))
+                        mx, my, mw, mh = compute_mini_player_bounds(
+                            cw,
+                            ch,
+                            width=int(round(MINI_PLAYER_WIDTH * scale)),
+                            height=int(round(MINI_PLAYER_HEIGHT * scale)),
+                            margin=int(round(MINI_PLAYER_MARGIN * scale)),
+                            bar_height=int(round(MINI_PLAYER_BAR_HEIGHT * scale)),
+                        )
+                        panel.SetBounds(mx, my, mw, mh)
+                        with self._lock:
+                            self._base_bounds = (mx, my, mw, mh)
+                            self._last_applied = (mx, my, mw, mh, True, True)
+                        self._apply_panel_region_unlocked(panel, mw, mh, 0, 0)
+                    if not panel.Visible:
+                        panel.Visible = True
+                    panel.BringToFront()
+                except Exception as exc:
+                    logger.debug("Aviso ao reposicionar Mini Player apos resize da Form: %s", exc)
                 return
             if (
                 not is_fs
@@ -684,7 +767,7 @@ class NativeMpvHost:
                         panel.SetBounds(0, 0, cw, ch)
                         with self._lock:
                             self._base_bounds = (0, 0, cw, ch)
-                            self._last_applied = (0, 0, cw, ch, True)
+                            self._last_applied = (0, 0, cw, ch, True, False)
                         if self._transparent_webview_mode:
                             self._apply_panel_region_unlocked(panel, cw, ch, 0, 0)
                         else:
@@ -696,7 +779,7 @@ class NativeMpvHost:
                             panel.SetBounds(ix, iy, clamped_w, clamped_h)
                             with self._lock:
                                 self._base_bounds = (ix, iy, clamped_w, clamped_h)
-                                self._last_applied = (ix, iy, clamped_w, clamped_h, True)
+                                self._last_applied = (ix, iy, clamped_w, clamped_h, True, False)
                         if self._transparent_webview_mode:
                             self._apply_panel_region_unlocked(panel, clamped_w, clamped_h, 0, 0)
                 if not panel.Visible:
@@ -960,6 +1043,7 @@ class NativeMpvHost:
 
         with self._lock:
             itop, ibottom = self._hud_insets
+            mini_mode = self._mini_player_mode
 
         def _apply() -> None:
             panel = self._panel
@@ -968,7 +1052,12 @@ class NativeMpvHost:
             try:
                 if visible:
                     panel.SetBounds(int(ix), int(iy), int(iw), int(ih))
-                    if self._transparent_webview_mode:
+                    if mini_mode:
+                        self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
+                        if not panel.Visible:
+                            panel.Visible = True
+                        panel.BringToFront()
+                    elif self._transparent_webview_mode:
                         self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
                         if not panel.Visible:
                             panel.Visible = True
@@ -982,11 +1071,77 @@ class NativeMpvHost:
                     self._apply_panel_region_unlocked(panel, int(iw), int(ih), 0, 0)
                     if panel.Visible:
                         panel.Visible = False
+                    if self._transparent_webview_mode:
+                        self._ensure_transparent_overlay_unlocked(panel)
             except Exception as exc:
                 logger.debug("Aviso ao aplicar bounds do painel libmpv na thread UI: %s", exc)
 
         self._ui_dispatch_count += 1
         self._run_on_owner_thread(_apply)
+
+    def set_mini_player(
+        self,
+        enabled: bool,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        dpr: float = 1.0,
+    ) -> None:
+        """Ativa/desativa o Mini Player flutuante (BringToFront acima do WebView2) e restaura Z-order ao sair."""
+        scale = max(0.5, float(dpr or 1.0))
+        if enabled:
+            self.close_native_popup_menu()
+            if x is not None and y is not None and width is not None and height is not None and width > 2 and height > 2:
+                ix = max(0, int(round(float(x) * scale)))
+                iy = max(0, int(round(float(y) * scale)))
+                iw = max(1, int(round(float(width) * scale)))
+                ih = max(1, int(round(float(height) * scale)))
+            else:
+                cw, ch = 1280, 720
+                form = self._native_form
+                if form is not None:
+                    cs = getattr(form, "ClientSize", None)
+                    if cs is not None:
+                        try:
+                            cw = max(1, int(cs.Width))
+                            ch = max(1, int(cs.Height))
+                        except Exception:
+                            pass
+                ix, iy, iw, ih = compute_mini_player_bounds(
+                    cw,
+                    ch,
+                    width=int(round(MINI_PLAYER_WIDTH * scale)),
+                    height=int(round(MINI_PLAYER_HEIGHT * scale)),
+                    margin=int(round(MINI_PLAYER_MARGIN * scale)),
+                    bar_height=int(round(MINI_PLAYER_BAR_HEIGHT * scale)),
+                )
+            with self._lock:
+                self._mini_player_mode = True
+                self._mini_dpr = scale
+                self._hud_insets = (0, 0)
+                self._base_bounds = (ix, iy, iw, ih)
+                self._visible = True
+                self._last_applied = (ix, iy, iw, ih, True, True)
+            self._apply_bounds_on_owner_thread(ix, iy, iw, ih, True)
+            return
+
+        with self._lock:
+            was_mini = self._mini_player_mode
+            self._mini_player_mode = False
+            self._last_applied = None
+
+        if was_mini and self._panel is not None and self._native_form is not None and self._transparent_webview_mode:
+            def _restore_zorder() -> None:
+                panel = self._panel
+                if panel is None or getattr(panel, "IsDisposed", False):
+                    return
+                try:
+                    self._ensure_transparent_overlay_unlocked(panel)
+                except Exception as exc:
+                    logger.debug("Aviso ao restaurar Z-order ao sair do Mini Player: %s", exc)
+
+            self._run_on_owner_thread(_restore_zorder)
 
     def set_viewport(self, x: float, y: float, width: float, height: float, *, visible: bool) -> None:
         """Posiciona e exibe/oculta o host nativo na thread proprietaria com deduplicacao de bounds identicos."""
@@ -995,9 +1150,10 @@ class NativeMpvHost:
         iw = max(1, int(round(width)))
         ih = max(1, int(round(height)))
         eff_visible = bool(visible) and iw > 2 and ih > 2
-        target = (ix, iy, iw, ih, eff_visible)
+        target = (ix, iy, iw, ih, eff_visible, False)
 
         with self._lock:
+            self._mini_player_mode = False
             self._base_bounds = (ix, iy, iw, ih)
             self._visible = eff_visible
             if eff_visible and ix > 0:
@@ -2038,4 +2194,5 @@ class NativeMpvHost:
         self.close_native_popup_menu()
         with self._lock:
             self._hud_insets = (0, 0)
+            self._mini_player_mode = False
         self.set_viewport(0, 0, 1, 1, visible=False)

@@ -317,6 +317,28 @@
     </div>
   </div>
 
+  <!-- Mini Player flutuante (canto inferior direito ao trocar de aba com video ativo) -->
+  <div id="mini-player-shell" class="mini-player-shell hidden" role="region" aria-label="Mini Player">
+    <div id="mini-player-bar" class="mini-player-bar">
+      <div class="mini-player-title-wrap">
+        <span id="mini-player-live-dot" class="mini-player-live-dot hidden" aria-hidden="true"></span>
+        <span id="mini-player-title" class="mini-player-title">Reproduzindo</span>
+      </div>
+      <div class="mini-player-actions">
+        <button id="mini-player-play-btn" type="button" class="mini-player-btn" title="Pausar" aria-label="Pausar">
+          <span class="btn-ico" data-icon="pause"></span>
+        </button>
+        <button id="mini-player-expand-btn" type="button" class="mini-player-btn" title="Expandir player" aria-label="Expandir player">
+          <span class="btn-ico" data-icon="expand"></span>
+        </button>
+        <button id="mini-player-close-btn" type="button" class="mini-player-btn mini-player-close-btn" title="Fechar Mini Player" aria-label="Fechar Mini Player">
+          <span class="btn-ico" data-icon="cancel"></span>
+        </button>
+      </div>
+    </div>
+    <div id="mini-player-video-slot" class="mini-player-video-slot" aria-hidden="true"></div>
+  </div>
+
   <!-- Raiz de modais e notificacoes -->
   <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
 

@@ -1008,7 +1008,11 @@
 
   async function navigate(section, opts = {}) {
     if (window.MirmidownPlayer && window.MirmidownPlayer.isActive()) {
-      await window.MirmidownPlayer.closePlayer(false);
+      if (typeof window.MirmidownPlayer.enterMiniPlayer === "function") {
+        await window.MirmidownPlayer.enterMiniPlayer();
+      } else {
+        await window.MirmidownPlayer.closePlayer(false);
+      }
     }
     stopViewTimers();
     const prevSection = appState.currentSection;
@@ -2379,7 +2383,12 @@
   async function runGlobalSearch(query) {
     const q = (query || "").trim();
     if (!q) return;
-    if (window.MirmidownPlayer && window.MirmidownPlayer.isActive()) {
+    const inMini = Boolean(
+      window.MirmidownPlayer &&
+      typeof window.MirmidownPlayer.isMiniMode === "function" &&
+      window.MirmidownPlayer.isMiniMode()
+    );
+    if (window.MirmidownPlayer && window.MirmidownPlayer.isActive() && !inMini) {
       await window.MirmidownPlayer.closePlayer(false);
     }
     stopViewTimers();
@@ -4712,6 +4721,10 @@
             }
             showToast(res.message || "Falha ao restaurar padrões de fábrica.", "error");
             return;
+          }
+
+          if (window.MirmidownPlayer && window.MirmidownPlayer.isActive()) {
+            await window.MirmidownPlayer.closePlayer(false);
           }
 
           stopViewTimers();
