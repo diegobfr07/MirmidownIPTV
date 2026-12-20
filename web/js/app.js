@@ -4473,7 +4473,7 @@
             </div>
           </div>
           <div class="form-field">
-            <label for="pref-cache">Buffer em memória (segundos)</label>
+            <label for="pref-cache">Buffer em memória</label>
             ${(() => {
               const presets = [0, 10, 30, 60];
               const rawNum = Number(settings.cache_secs);
@@ -4490,10 +4490,10 @@
                 : 30;
               return `
                 <select id="pref-cache" class="select-native">
-                  <option value="0" ${selectedPreset === 0 ? "selected" : ""}>0s — Tempo real (sem pré-buffer)</option>
-                  <option value="10" ${selectedPreset === 10 ? "selected" : ""}>10s — Baixa latência</option>
-                  <option value="30" ${selectedPreset === 30 ? "selected" : ""}>30s — Equilibrado (Recomendado)</option>
-                  <option value="60" ${selectedPreset === 60 ? "selected" : ""}>60s — 1 minuto (Conexão instável)</option>
+                  <option value="0" ${selectedPreset === 0 ? "selected" : ""}>Tempo real</option>
+                  <option value="10" ${selectedPreset === 10 ? "selected" : ""}>Baixa latência</option>
+                  <option value="30" ${selectedPreset === 30 ? "selected" : ""}>Média latência (Recomendado)</option>
+                  <option value="60" ${selectedPreset === 60 ? "selected" : ""}>Alta latência — Conexão instável</option>
                 </select>
               `;
             })()}
@@ -4536,7 +4536,7 @@
           <label class="booster-toggle-row" for="pref-auto-boost">
             <div class="booster-toggle-copy">
               <span class="booster-toggle-title">Boost automático ao iniciar</span>
-              <span class="booster-toggle-desc">Executa a otimização de RAM, prioridade do player e encerramento de bloatwares automaticamente ao abrir o app (sem encerrar VPNs nem limpar miniaturas).</span>
+              <span class="booster-toggle-desc">Executa a otimização de RAM, prioridade do player e encerramento de bloatwares automaticamente ao abrir o app.</span>
             </div>
             <span class="booster-switch">
               <input type="checkbox" id="pref-auto-boost" ${settings.auto_boost_on_startup ? "checked" : ""} />
@@ -4547,18 +4547,10 @@
 
         <div class="inline-row" style="justify-content:space-between;flex-wrap:wrap;">
           <span class="catalog-meta">Banco SQLite: ${esc(settings.db_path)}</span>
-          <div class="inline-row">
-            <button type="button" class="btn btn-secondary" id="pref-clear-thumbs">
-              <span class="btn-ico">${ico("clean")}</span><span>Limpar cache de miniaturas</span>
-            </button>
-            <button type="button" class="btn btn-primary" id="pref-save-btn">
-              <span class="btn-ico">${ico("check")}</span><span>Salvar preferências</span>
-            </button>
-          </div>
+          <button type="button" class="btn btn-primary" id="pref-save-btn">
+            <span class="btn-ico">${ico("check")}</span><span>Salvar preferências</span>
+          </button>
         </div>
-        <p class="settings-thumbs-hint" id="pref-clear-thumbs-hint">
-          Aviso: limpar o cache de miniaturas remove as capas salvas localmente e pode deixar a próxima abertura ou navegação temporariamente mais lenta enquanto as imagens são recarregadas.
-        </p>
       </div>
 
       <section id="settings-downloads-card" class="surface-card settings-downloads-card" aria-label="Downloads VOD (Simultâneos e Velocidade)">
@@ -4598,18 +4590,26 @@
         </div>
       </section>
 
-      <section id="settings-factory-reset-card" class="surface-card settings-danger-card" aria-label="Restauração de fábrica">
+      <section id="settings-factory-reset-card" class="surface-card settings-danger-card" aria-label="Manutenção e Restauração">
         <div class="settings-danger-row">
           <div class="settings-danger-copy">
-            <h3 class="section-title" style="margin:0 0 4px;">Restauração de fábrica</h3>
+            <h3 class="section-title" style="margin:0 0 4px;">Manutenção e Restauração</h3>
             <p class="text-muted dl-ctrl-hint" style="margin:0;">
-              Remove todas as listas IPTV, catálogo, favoritos, histórico, fila de downloads, cache de miniaturas e restaura as preferências para os padrões originais.
+              <strong>Restaurar padrões</strong> remove todas as listas IPTV, catálogo, favoritos, histórico, caches e restaura as preferências para o padrão — mas mantém intactos os arquivos de downloads (filmes e séries) já salvos no computador.
             </p>
           </div>
-          <button type="button" class="btn-danger-subtle" id="btn-factory-reset">
-            Restaurar padrões de fábrica
-          </button>
+          <div class="settings-danger-actions">
+            <button type="button" class="btn btn-secondary" id="pref-clear-thumbs">
+              <span class="btn-ico">${ico("clean")}</span><span>Limpar cache de miniaturas</span>
+            </button>
+            <button type="button" class="btn-danger-subtle" id="btn-factory-reset">
+              Restaurar padrões
+            </button>
+          </div>
         </div>
+        <p class="settings-thumbs-hint" id="pref-clear-thumbs-hint">
+          Aviso: limpar o cache de miniaturas remove as capas salvas localmente e pode deixar o próximo carregamento temporariamente mais lento enquanto as imagens são recarregadas.
+        </p>
       </section>
     `;
 
@@ -4681,14 +4681,15 @@
 
     view.querySelector("#btn-factory-reset")?.addEventListener("click", () => {
       const root = openModal(
-        "Confirmar restauração de fábrica",
+        "Restaurar padrões?",
         `<p style="margin:0 0 10px;line-height:1.5;color:var(--text-secondary);">
           Esta ação não pode ser desfeita e voltará o Mirmidown IPTV ao estado inicial de primeira execução:
         </p>
         <ul style="margin:0;padding-left:18px;line-height:1.6;color:var(--text-muted);font-size:13px;">
           <li>Todas as listas/fontes IPTV e o catálogo carregado serão apagados.</li>
-          <li>Favoritos, histórico de reprodução e registros de downloads serão limpos.</li>
+          <li>Favoritos, histórico de reprodução e registros da fila de downloads serão limpos.</li>
           <li>O cache de miniaturas e todas as preferências personalizadas voltarão ao padrão.</li>
+          <li><strong>Os arquivos de downloads (filmes e séries) já salvos no computador permanecem intactos.</strong></li>
         </ul>`,
         `
           <button type="button" class="btn btn-secondary" id="modal-cancel-factory-reset">Cancelar</button>

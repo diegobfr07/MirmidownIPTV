@@ -70,12 +70,12 @@ def test_buffer_presets_dropdown_contracts_zero_number_input_and_shielding() -> 
     # 1. Dropdown de presets (0, 10, 30, 60) no lugar de <input id="pref-cache" type="number">
     assert 'id="pref-cache" type="number"' not in app_js
     assert 'id="pref-cache" type="number"' not in html
-    assert '<label for="pref-cache">Buffer em memória (segundos)</label>' in app_js
+    assert '<label for="pref-cache">Buffer em memória</label>' in app_js
     assert '<select id="pref-cache" class="select-native">' in app_js
-    assert '0s — Tempo real (sem pré-buffer)' in app_js
-    assert '10s — Baixa latência' in app_js
-    assert '30s — Equilibrado (Recomendado)' in app_js
-    assert '60s — 1 minuto (Conexão instável)' in app_js
+    assert '>Tempo real</option>' in app_js
+    assert '>Baixa latência</option>' in app_js
+    assert '>Média latência (Recomendado)</option>' in app_js
+    assert '>Alta latência — Conexão instável</option>' in app_js
 
     # 2. Presets oficiais e mapeamento de valores legados
     assert ALLOWED_BUFFER_PRESETS == (0, 10, 30, 60)

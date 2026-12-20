@@ -4484,6 +4484,13 @@ input[type="number"]::-webkit-outer-spin-button {
   min-width: 0;
 }
 
+.settings-danger-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .btn-danger-subtle {
   display: inline-flex;
   align-items: center;

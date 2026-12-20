@@ -250,8 +250,20 @@ def test_settings_thumb_warning_and_factory_reset_ui_in_edge() -> None:
           await window.MirmidownApp.navigate("settings");
           await new Promise((r) => setTimeout(r, 140));
 
+          const prefCard = document.getElementById("settings-preferences-card");
+          const maintCard = document.getElementById("settings-factory-reset-card");
+          const bufferLabel = document.querySelector('label[for="pref-cache"]')?.textContent?.trim() || "";
+          const bufferOptions = Array.from(document.querySelectorAll("#pref-cache option")).map((o) => o.textContent.trim());
+          const autoBoostDesc = document.querySelector("#pref-auto-boost-row .booster-toggle-desc")?.textContent?.trim() || "";
+          const prefHasClearBtn = Boolean(prefCard?.querySelector("#pref-clear-thumbs"));
+          const prefHasSaveBtn = Boolean(prefCard?.querySelector("#pref-save-btn"));
+          const maintTitle = maintCard?.querySelector(".section-title")?.textContent?.trim() || "";
+          const maintHasClearBtn = Boolean(maintCard?.querySelector("#pref-clear-thumbs"));
+          const maintHasResetBtn = Boolean(maintCard?.querySelector("#btn-factory-reset"));
+          const maintResetBtnText = maintCard?.querySelector("#btn-factory-reset")?.textContent?.trim() || "";
+          const maintCardText = maintCard?.textContent || "";
           const hintText = document.getElementById("pref-clear-thumbs-hint")?.textContent?.trim() || "";
-          const hasFactoryCard = Boolean(document.getElementById("settings-factory-reset-card"));
+          const hasFactoryCard = Boolean(maintCard);
 
           // 1. Limpar cache de miniaturas abre modal com aviso antes de limpar
           document.getElementById("pref-clear-thumbs").click();
@@ -273,6 +285,16 @@ def test_settings_thumb_warning_and_factory_reset_ui_in_edge() -> None:
           const out = document.createElement("pre");
           out.id = "RESET_UI_RESULT";
           out.textContent = JSON.stringify({
+            bufferLabel,
+            bufferOptions,
+            autoBoostDesc,
+            prefHasClearBtn,
+            prefHasSaveBtn,
+            maintTitle,
+            maintHasClearBtn,
+            maintHasResetBtn,
+            maintResetBtnText,
+            maintCardText,
             hintText,
             hasFactoryCard,
             thumbsModalText,
@@ -321,7 +343,24 @@ def test_settings_thumb_warning_and_factory_reset_ui_in_edge() -> None:
         assert m, "RESET_UI_RESULT not found"
         data = json.loads(m.group(1))
 
-        assert "mais lenta" in data["hintText"].lower()
+        assert data["bufferLabel"] == "Buffer em memória"
+        assert data["bufferOptions"] == [
+            "Tempo real",
+            "Baixa latência",
+            "Média latência (Recomendado)",
+            "Alta latência — Conexão instável",
+        ]
+        assert data["autoBoostDesc"] == (
+            "Executa a otimização de RAM, prioridade do player e encerramento de bloatwares automaticamente ao abrir o app."
+        )
+        assert data["prefHasClearBtn"] is False
+        assert data["prefHasSaveBtn"] is True
+        assert data["maintTitle"] == "Manutenção e Restauração"
+        assert data["maintHasClearBtn"] is True
+        assert data["maintHasResetBtn"] is True
+        assert data["maintResetBtnText"] == "Restaurar padrões"
+        assert "mantém intactos os arquivos de downloads" in data["maintCardText"]
+        assert "mais lento" in data["hintText"].lower()
         assert "temporariamente" in data["hintText"].lower()
         assert data["hasFactoryCard"] is True
         assert "mais lenta" in data["thumbsModalText"].lower()
