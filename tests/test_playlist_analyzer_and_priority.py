@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.core.config import AppPaths
 from app.core.credentials import MemoryCredentialStore
@@ -672,3 +673,92 @@ def test_12_frontend_settings_country_badges_breakdown_zero_emojis_and_shielding
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()
         assert actual == sha, f"Arquivo blindado modificado: {rel}"
+
+
+def test_playlist_analyzer_shutdown_blocks_late_restart_and_catches_executor_runtime_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.services.playlist_analyzer as pa_mod
+
+    db, srepo, mrepo, sm, bridge = _build_env(tmp_path)
+    try:
+        src = sm.create_source(
+            name="Playlist Late Shutdown",
+            source_type=SourceType.M3U_URL,
+            url_or_path="http://example.com/list.m3u",
+            activate=False,
+            initial_status="ok",
+        )
+        assert src is not None
+
+        analyzer = PlaylistAnalyzer(srepo, mrepo, sm.get_source_password, max_workers=2)
+
+        # 1. Apos shutdown(), start_background_analysis() e no-op e nao limpa _stop_event nem cria thread
+        analyzer.shutdown()
+        assert analyzer._shutdown_requested.is_set() is True
+        assert analyzer._stop_event.is_set() is True
+        late_state = analyzer.start_background_analysis(include_zero_counts=True)
+        assert late_state["running"] is False
+        assert analyzer._stop_event.is_set() is True
+        assert analyzer._bg_thread is None
+
+        # 2. _run_background_loop trata RuntimeError do executor.submit sem excecao nao tratada
+        analyzer2 = PlaylistAnalyzer(srepo, mrepo, sm.get_source_password, max_workers=2)
+
+        class _ShutdownExecutor:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                pass
+
+            def submit(self, *args: object, **kwargs: object) -> object:
+                raise RuntimeError("cannot schedule new futures after interpreter shutdown")
+
+            def shutdown(self, *args: object, **kwargs: object) -> None:
+                pass
+
+        monkeypatch.setattr(pa_mod, "ThreadPoolExecutor", _ShutdownExecutor)
+        captured_errors: list[object] = []
+        orig_excepthook = threading.excepthook
+
+        def _capture(args: threading.ExceptHookArgs) -> None:
+            captured_errors.append(args.exc_value)
+
+        threading.excepthook = _capture
+        try:
+            t = threading.Thread(
+                target=analyzer2._run_background_loop,
+                args=([src], False),
+                name="test-playlist-analyzer-shutdown",
+            )
+            t.start()
+            t.join(timeout=2.0)
+            assert not t.is_alive()
+            assert captured_errors == []
+            st = analyzer2.get_status()
+            assert st["running"] is False
+            assert st["finished"] is True
+        finally:
+            threading.excepthook = orig_excepthook
+
+        # 3. shutdown() acorda thread pausada imediatamente (< 1.0s) sem excecoes
+        paused_analyzer = PlaylistAnalyzer(
+            srepo,
+            mrepo,
+            sm.get_source_password,
+            is_playback_active=lambda: True,
+            max_workers=1,
+        )
+        paused_st = paused_analyzer.start_background_analysis(include_zero_counts=True)
+        assert paused_st["running"] is True
+        deadline = time.monotonic() + 1.5
+        while not paused_analyzer.get_status()["paused"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert paused_analyzer.get_status()["paused"] is True
+
+        t0 = time.monotonic()
+        paused_analyzer.shutdown()
+        elapsed = time.monotonic() - t0
+        assert elapsed < 1.0
+        assert paused_analyzer.get_status()["running"] is False
+    finally:
+        bridge.shutdown()
+        db.close()

@@ -698,3 +698,19 @@ def test_auto_boost_on_startup_trigger_and_settings_toggle_in_edge() -> None:
         assert data["savedAutoBoost"] == [False]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_booster_priority_handles_64bit_void_p_current_process() -> None:
+    import sys
+
+    from app.utils.ram_watchdog import get_process_working_set_bytes
+
+    if sys.platform != "win32":
+        return
+
+    # Reproduz a configuracao de ctypes feita pelo RamWatchdog (GetCurrentProcess.restype = c_void_p)
+    rss = get_process_working_set_bytes()
+    assert rss > 0
+
+    svc = BoosterService()
+    assert svc._set_current_process_priority_above_normal() is True

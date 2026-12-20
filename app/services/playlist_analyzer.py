@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import threading
 import time
 from collections import Counter
@@ -488,6 +489,7 @@ class PlaylistAnalyzer:
 
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
+        self._shutdown_requested = threading.Event()
         self._user_pause_event = threading.Event()
         self._bg_thread: threading.Thread | None = None
         self._state: dict[str, Any] = {
@@ -556,8 +558,12 @@ class PlaylistAnalyzer:
                 self._state["pause_reason"] = ""
             return dict(self._state)
 
+    def _is_stopping(self) -> bool:
+        return self._stop_event.is_set() or self._shutdown_requested.is_set() or sys.is_finalizing()
+
     def shutdown(self) -> None:
         """Encerra de forma limpa e deterministica qualquer analise em andamento."""
+        self._shutdown_requested.set()
         self._stop_event.set()
         self._user_pause_event.clear()
         t = self._bg_thread
@@ -1245,36 +1251,42 @@ class PlaylistAnalyzer:
         )
 
     def _persist_result(self, source: SourceProfile, res: PlaylistAnalysisResult) -> None:
-        if source.id is None:
+        if source.id is None or self._is_stopping():
             return
-        if res.ok:
-            self._source_repo.update_analysis(
-                source.id,
-                detected_format=res.detected_format,
-                country_code=res.country_code,
-                is_brazilian=res.is_brazilian,
-                live_count=res.live_count,
-                movie_count=res.movie_count,
-                series_count=res.series_count,
-                item_count=res.total_count,
-                analysis_status=res.status,
-                analysis_message=res.message,
-                active_connections=res.active_connections,
-                max_connections=res.max_connections,
-                expires_at=res.expires_at,
-                analyzed_at=res.analyzed_at or _utc_now_str(),
-            )
-        else:
-            # Em falha temporaria/offline, registra data/erro da analise sem apagar contadores ja existentes
-            self._source_repo.update_analysis(
-                source.id,
-                detected_format=res.detected_format,
-                analysis_status=res.status,
-                analysis_message=res.message,
-                analyzed_at=res.analyzed_at or _utc_now_str(),
-            )
+        try:
+            if res.ok:
+                self._source_repo.update_analysis(
+                    source.id,
+                    detected_format=res.detected_format,
+                    country_code=res.country_code,
+                    is_brazilian=res.is_brazilian,
+                    live_count=res.live_count,
+                    movie_count=res.movie_count,
+                    series_count=res.series_count,
+                    item_count=res.total_count,
+                    analysis_status=res.status,
+                    analysis_message=res.message,
+                    active_connections=res.active_connections,
+                    max_connections=res.max_connections,
+                    expires_at=res.expires_at,
+                    analyzed_at=res.analyzed_at or _utc_now_str(),
+                )
+            else:
+                # Em falha temporaria/offline, registra data/erro da analise sem apagar contadores ja existentes
+                self._source_repo.update_analysis(
+                    source.id,
+                    detected_format=res.detected_format,
+                    analysis_status=res.status,
+                    analysis_message=res.message,
+                    analyzed_at=res.analyzed_at or _utc_now_str(),
+                )
+        except Exception:
+            if self._is_stopping():
+                logger.debug("Persistencia ignorada durante encerramento do analisador", exc_info=True)
+                return
+            raise
 
-        if self._on_source_analyzed is not None:
+        if self._on_source_analyzed is not None and not self._is_stopping():
             try:
                 updated = self._source_repo.get_by_id(source.id) or source
                 self._on_source_analyzed(updated, res)
@@ -1292,6 +1304,11 @@ class PlaylistAnalyzer:
     ) -> dict[str, Any]:
         """Inicia analise em segundo plano das playlists aprovadas pendentes (com pausa automatica no libmpv)."""
         with self._lock:
+            if self._shutdown_requested.is_set() or sys.is_finalizing():
+                self._state["running"] = False
+                self._state["paused"] = False
+                self._state["pause_reason"] = ""
+                return dict(self._state)
             if self._state["running"]:
                 return dict(self._state)
 
@@ -1363,7 +1380,7 @@ class PlaylistAnalyzer:
         )
         try:
             while cursor < total or in_flight:
-                if self._stop_event.is_set():
+                if self._is_stopping():
                     for fut in list(in_flight.keys()):
                         fut.cancel()
                     break
@@ -1375,7 +1392,7 @@ class PlaylistAnalyzer:
                         self._state["paused"] = True
                         self._state["pause_reason"] = pause_reason
                         self._state["message"] = f"{pause_reason} ({done}/{total})"
-                    time.sleep(0.25)
+                    self._stop_event.wait(0.25)
                     continue
 
                 if pause_reason is None:
@@ -1385,26 +1402,41 @@ class PlaylistAnalyzer:
                             self._state["pause_reason"] = ""
 
                     while cursor < total and len(in_flight) < self._max_workers:
-                        if self._stop_event.is_set() or self._get_pause_reason() is not None:
+                        if self._is_stopping() or self._get_pause_reason() is not None:
                             break
                         src = targets[cursor]
                         cursor += 1
-                        fut = executor.submit(
-                            self.analyze_profile,
-                            src,
-                            force_remote=force_remote,
-                            persist=True,
-                        )
+                        try:
+                            fut = executor.submit(
+                                self.analyze_profile,
+                                src,
+                                force_remote=force_remote,
+                                persist=True,
+                            )
+                        except RuntimeError as exc:
+                            logger.debug("Analisador de playlists interrompido durante encerramento: %s", exc)
+                            self._stop_event.set()
+                            break
                         in_flight[fut] = src
+
+                    if self._is_stopping():
+                        for fut in list(in_flight.keys()):
+                            fut.cancel()
+                        break
 
                 if not in_flight:
                     continue
 
-                done_set, _ = wait_futures(
-                    list(in_flight.keys()),
-                    timeout=0.2,
-                    return_when=FIRST_COMPLETED,
-                )
+                try:
+                    done_set, _ = wait_futures(
+                        list(in_flight.keys()),
+                        timeout=0.2,
+                        return_when=FIRST_COMPLETED,
+                    )
+                except RuntimeError as exc:
+                    logger.debug("Espera do analisador interrompida durante encerramento: %s", exc)
+                    self._stop_event.set()
+                    break
                 for fut in done_set:
                     src = in_flight.pop(fut)
                     try:
@@ -1426,14 +1458,17 @@ class PlaylistAnalyzer:
                             f"Analisadas {done}/{total} playlists ({succeeded} ok · {failed} erro)"
                         )
         finally:
-            executor.shutdown(wait=not self._stop_event.is_set(), cancel_futures=True)
+            try:
+                executor.shutdown(wait=not self._is_stopping(), cancel_futures=True)
+            except Exception as exc:
+                logger.debug("Aviso ao encerrar executor do analisador: %s", exc)
             with self._lock:
                 self._state["running"] = False
                 self._state["paused"] = False
                 self._state["pause_reason"] = ""
                 self._state["finished"] = True
                 self._state["current_name"] = ""
-                if self._stop_event.is_set():
+                if self._is_stopping():
                     self._state["message"] = f"Análise interrompida em {done}/{total} playlists."
                 else:
                     self._state["message"] = (

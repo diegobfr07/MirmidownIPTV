@@ -573,7 +573,7 @@ class BoosterService:
         trimmed = 0
         # Trim seguro do proprio processo para liberar paginas ociosas imediatamente
         try:
-            cur_handle = kernel32.GetCurrentProcess()
+            cur_handle = ctypes.c_void_p(int(kernel32.GetCurrentProcess()))
             if psapi.EmptyWorkingSet(cur_handle):
                 trimmed += 1
         except Exception:
@@ -589,13 +589,14 @@ class BoosterService:
             )
             if not h_proc:
                 continue
+            h_arg = ctypes.c_void_p(int(h_proc))
             try:
-                if psapi.EmptyWorkingSet(h_proc):
+                if psapi.EmptyWorkingSet(h_arg):
                     trimmed += 1
             except Exception:
                 pass
             finally:
-                kernel32.CloseHandle(h_proc)
+                kernel32.CloseHandle(h_arg)
         return trimmed
 
     def _set_current_process_priority_above_normal(self) -> bool:
@@ -603,8 +604,8 @@ class BoosterService:
             return False
         try:
             kernel32 = ctypes.windll.kernel32
-            cur_handle = kernel32.GetCurrentProcess()
-            ok = bool(kernel32.SetPriorityClass(cur_handle, ABOVE_NORMAL_PRIORITY_CLASS))
+            cur_handle = ctypes.c_void_p(int(kernel32.GetCurrentProcess()))
+            ok = bool(kernel32.SetPriorityClass(cur_handle, wintypes.DWORD(ABOVE_NORMAL_PRIORITY_CLASS)))
             return ok
         except Exception as exc:
             logger.warning("Falha ao elevar prioridade do processo: %s", exc)
