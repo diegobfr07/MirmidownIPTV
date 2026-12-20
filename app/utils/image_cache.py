@@ -13,6 +13,12 @@ from pathlib import Path
 import httpx
 
 from app.core.config import USER_AGENT
+from app.core.net_guard import (
+    ALLOWED_RASTER_MIME_TYPES,
+    UnsafeMediaUrlError,
+    build_ssrf_request_hook,
+    is_safe_media_fetch_url,
+)
 from app.core.security import is_safe_http_url
 
 logger = logging.getLogger("mirmidown.image_cache")
@@ -23,6 +29,8 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_WORKERS = 6
 MAX_LOW_QUEUE_SIZE = 2500
 FAILED_URL_COOLDOWN_SECONDS = 120.0
+REJECTED_URL_COOLDOWN_SECONDS = 1800.0  # 30 min cache negativo para SVG/HTML/SSRF
+MAX_FAILED_CACHE_ENTRIES = 5000
 
 
 def _sniff_content_type(data: bytes) -> str:
@@ -32,11 +40,18 @@ def _sniff_content_type(data: bytes) -> str:
         return "image/jpeg"
     if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
         return "image/gif"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+    if data.startswith(b"RIFF") and len(data) >= 12 and data[8:12] == b"WEBP":
         return "image/webp"
-    if b"<svg" in data[:256].lower():
-        return "image/svg+xml"
     return "application/octet-stream"
+
+
+def _looks_like_markup_or_text(data: bytes) -> bool:
+    head = data[:256].lstrip().lower()
+    return (
+        head.startswith((b"<!doctype", b"<html", b"<svg", b"<?xml", b"<script", b"{", b"["))
+        or b"<svg" in head
+        or b"<script" in head
+    )
 
 
 class ImageCache:
@@ -77,6 +92,9 @@ class ImageCache:
             "follow_redirects": True,
             "verify": False,
             "headers": {"User-Agent": USER_AGENT},
+            "event_hooks": {
+                "request": [build_ssrf_request_hook(resolve_dns=(http_transport is None))],
+            },
         }
         if http_transport is not None:
             client_kwargs["transport"] = http_transport
@@ -161,21 +179,34 @@ class ImageCache:
                 self._failed_until.pop(u, None)
         return evicted
 
+    def _mark_failed_locked(self, url: str, *, rejected: bool = False) -> None:
+        now = time.monotonic()
+        self._failed_loads += 1
+        ttl = REJECTED_URL_COOLDOWN_SECONDS if rejected else FAILED_URL_COOLDOWN_SECONDS
+        self._failed_until[url] = now + ttl
+        if len(self._failed_until) > MAX_FAILED_CACHE_ENTRIES:
+            stale = [u for u, until in self._failed_until.items() if until <= now]
+            for u in stale:
+                self._failed_until.pop(u, None)
+
     def fetch_bytes(self, url: str | None, *, timeout_secs: float = 6.0) -> tuple[bytes, str] | None:
         """Retorna (bytes, mime) da miniatura via LRU -> disco -> fila prioritaria (LIFO) para o servidor local."""
         if self._stop_event.is_set() or not url:
             return None
         clean = url.strip()
-        if not is_safe_http_url(clean):
+        if not is_safe_http_url(clean) or not is_safe_media_fetch_url(clean, resolve_dns=False):
             return None
 
-        # 1. Hit instantaneo em memoria LRU
+        # 1. Hit instantaneo em memoria LRU ou cache negativo
+        now = time.monotonic()
         with self._cond:
             cached = self._memory.get(clean)
             if cached is not None:
                 self._memory_hits += 1
                 self._memory.move_to_end(clean)
                 return cached
+            if self._failed_until.get(clean, 0.0) > now:
+                return None
 
         # 1b. Hit instantaneo no cache SSD otimizado (thumbs_cache)
         ssd = self._ssd_cache
@@ -200,6 +231,14 @@ class ImageCache:
                             self._disk_hits += 1
                             self._put_memory_locked(clean, data, mime)
                         return (data, mime)
+                # Remove arquivo legado invalido (ex.: SVG antigo) e aplica cache negativo
+                try:
+                    disk_path.unlink()
+                except OSError:
+                    pass
+                with self._cond:
+                    self._mark_failed_locked(clean, rejected=True)
+                return None
             except OSError:
                 pass
 
@@ -263,7 +302,7 @@ class ImageCache:
             if not raw_url:
                 continue
             clean = raw_url.strip()
-            if not is_safe_http_url(clean) or clean in seen:
+            if not is_safe_http_url(clean) or not is_safe_media_fetch_url(clean, resolve_dns=False) or clean in seen:
                 continue
             seen.add(clean)
             clean_urls.append(clean)
@@ -374,7 +413,7 @@ class ImageCache:
                 if not raw_url:
                     continue
                 clean = raw_url.strip()
-                if not is_safe_http_url(clean):
+                if not is_safe_http_url(clean) or not is_safe_media_fetch_url(clean, resolve_dns=False):
                     continue
                 if clean in self._memory or clean in self._high_queue or clean in self._low_queue:
                     continue
@@ -412,10 +451,12 @@ class ImageCache:
 
             try:
                 self._download_to_cache(url, put_memory=is_high)
+            except UnsafeMediaUrlError:
+                with self._cond:
+                    self._mark_failed_locked(url, rejected=True)
             except Exception:
                 with self._cond:
-                    self._failed_loads += 1
-                    self._failed_until[url] = time.monotonic() + FAILED_URL_COOLDOWN_SECONDS
+                    self._mark_failed_locked(url, rejected=False)
             finally:
                 with self._cond:
                     ev = self._in_flight.pop(url, None)
@@ -425,6 +466,11 @@ class ImageCache:
                         self._cond.notify_all()
 
     def _download_to_cache(self, url: str, *, put_memory: bool) -> None:
+        if not is_safe_media_fetch_url(url, resolve_dns=False):
+            with self._cond:
+                self._mark_failed_locked(url, rejected=True)
+            return
+
         ssd = self._ssd_cache
         if ssd is not None and hasattr(ssd, "fetch_and_cache"):
             was_cached = hasattr(ssd, "find_cached_file") and ssd.find_cached_file(url) is not None  # type: ignore[attr-defined]
@@ -440,8 +486,7 @@ class ImageCache:
                         self._put_memory_locked(url, data, mime)
                 return
             with self._cond:
-                self._failed_loads += 1
-                self._failed_until[url] = time.monotonic() + FAILED_URL_COOLDOWN_SECONDS
+                self._mark_failed_locked(url, rejected=False)
             return
 
         disk_path = self._disk_path(url)
@@ -455,32 +500,48 @@ class ImageCache:
                         if put_memory or len(self._memory) < self._max_memory_items:
                             self._put_memory_locked(url, data, mime)
                     return
+                try:
+                    disk_path.unlink()
+                except OSError:
+                    pass
+                with self._cond:
+                    self._mark_failed_locked(url, rejected=True)
+                return
             except OSError:
                 pass
 
-        resp = self._http_client.get(url)
+        try:
+            resp = self._http_client.get(url)
+        except UnsafeMediaUrlError:
+            with self._cond:
+                self._mark_failed_locked(url, rejected=True)
+            return
         if resp.status_code != 200:
             with self._cond:
-                self._failed_loads += 1
-                self._failed_until[url] = time.monotonic() + FAILED_URL_COOLDOWN_SECONDS
+                self._mark_failed_locked(url, rejected=False)
             return
 
         data = resp.content
         if not data or len(data) > MAX_IMAGE_BYTES:
             with self._cond:
-                self._failed_loads += 1
-                self._failed_until[url] = time.monotonic() + FAILED_URL_COOLDOWN_SECONDS
+                self._mark_failed_locked(url, rejected=False)
+            return
+
+        if _looks_like_markup_or_text(data):
+            with self._cond:
+                self._mark_failed_locked(url, rejected=True)
             return
 
         mime = _sniff_content_type(data)
         if mime == "application/octet-stream":
             ct = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-            if ct.startswith("image/"):
+            if ct == "image/jpg":
+                ct = "image/jpeg"
+            if ct in ALLOWED_RASTER_MIME_TYPES:
                 mime = ct
             else:
                 with self._cond:
-                    self._failed_loads += 1
-                    self._failed_until[url] = time.monotonic() + FAILED_URL_COOLDOWN_SECONDS
+                    self._mark_failed_locked(url, rejected=True)
                 return
 
         try:

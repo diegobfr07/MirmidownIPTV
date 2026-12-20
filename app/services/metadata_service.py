@@ -13,6 +13,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 from app.core.config import USER_AGENT
+from app.core.net_guard import build_ssrf_request_hook
 from app.models.entities import MediaItem, MediaType, SourceProfile, SourceType
 from app.repositories.media_repo import MediaRepository, extract_series_base_title
 from app.services.source_manager import SourceManager
@@ -213,7 +214,13 @@ class MetadataService:
         self._in_flight_keys: set[str] = set()
         self._xtream_series_index: dict[int, dict[str, str]] = {}
 
-    def _build_client(self, *, user_agent: str) -> httpx.Client:
+    def _build_client(
+        self,
+        *,
+        user_agent: str,
+        verify: bool = True,
+        guard_ssrf: bool = False,
+    ) -> httpx.Client:
         kwargs: dict[str, Any] = {
             "timeout": httpx.Timeout(
                 connect=min(2.5, self._timeout_secs),
@@ -222,9 +229,15 @@ class MetadataService:
                 pool=min(3.0, self._timeout_secs),
             ),
             "follow_redirects": True,
-            "verify": False,
+            "verify": verify,
             "headers": {"User-Agent": user_agent, "Accept": "application/json"},
         }
+        if guard_ssrf:
+            kwargs["event_hooks"] = {
+                "request": [
+                    build_ssrf_request_hook(resolve_dns=(self._http_transport is None))
+                ],
+            }
         if self._http_transport is not None:
             kwargs["transport"] = self._http_transport
         return httpx.Client(**kwargs)
@@ -549,7 +562,8 @@ class MetadataService:
     ) -> dict[str, str | None] | None:
         target = self._resolve_xtream_api_target(item, source)
         try:
-            with self._build_client(user_agent=USER_AGENT) as client:
+            # Xtream pode usar painel com certificado autoassinado ou proxy LAN
+            with self._build_client(user_agent=USER_AGENT, verify=False, guard_ssrf=False) as client:
                 if target is None and item.media_type == MediaType.SERIES and source.id is not None:
                     password = self._source_manager.get_source_password(source)
                     is_xt = source.source_type == SourceType.XTREAM or "get.php" in (source.url_or_path or "").lower()
@@ -630,7 +644,12 @@ class MetadataService:
         queries.append(clean_title)
 
         try:
-            with self._build_client(user_agent=WIKIPEDIA_USER_AGENT) as client:
+            # Wikipedia publica: exige TLS verificado e guarda SSRF em redirects
+            with self._build_client(
+                user_agent=WIKIPEDIA_USER_AGENT,
+                verify=True,
+                guard_ssrf=True,
+            ) as client:
                 candidate_titles: list[str] = []
                 seen: set[str] = set()
                 for q in queries:

@@ -1090,7 +1090,7 @@
   function isSafeImgSrc(url) {
     const raw = String(url || "").trim();
     if (!raw) return false;
-    return /^(?:https?:\/\/|\/)/i.test(raw);
+    return /^(?:https?:\/\/|\/(?!\/))/i.test(raw);
   }
 
   function thumbHtml(thumbUrl, title) {

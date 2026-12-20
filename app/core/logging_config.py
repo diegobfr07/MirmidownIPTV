@@ -16,6 +16,10 @@ _XTREAM_PATH_RE = re.compile(
     r"(https?://[^/\s]+/(?:live|movie|series)/[^/\s]+/)([^/\s]+)(/[^/\s]+)",
     re.IGNORECASE,
 )
+_XTREAM_SHORT_PATH_RE = re.compile(
+    r"(https?://[^/\s]+/[^/\s]+/)([^/\s]+)(/\d+(?:\.[a-z0-9]{2,5})?(?:[?#\s]|$))",
+    re.IGNORECASE,
+)
 
 
 def sanitize_log_text(text: str) -> str:
@@ -23,6 +27,7 @@ def sanitize_log_text(text: str) -> str:
     cleaned = _SENSITIVE_QUERY_RE.sub(r"\1***", text)
     cleaned = _USERINFO_URL_RE.sub(r"\1***\3", cleaned)
     cleaned = _XTREAM_PATH_RE.sub(r"\1***\3", cleaned)
+    cleaned = _XTREAM_SHORT_PATH_RE.sub(r"\1***\3", cleaned)
     return cleaned
 
 

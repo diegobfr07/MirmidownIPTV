@@ -17,6 +17,11 @@ from typing import Any
 import httpx
 
 from app.core.config import USER_AGENT
+from app.core.net_guard import (
+    UnsafeMediaUrlError,
+    build_ssrf_request_hook,
+    is_safe_media_fetch_url,
+)
 from app.core.security import is_safe_http_url
 from app.repositories.media_repo import MediaRepository
 
@@ -24,16 +29,23 @@ logger = logging.getLogger("mirmidown.thumb_cache")
 
 MAX_RAW_IMAGE_BYTES = 3 * 1024 * 1024  # 3 MB max por imagem bruta
 MAX_THUMB_WIDTH = 320
+MAX_THUMB_PIXELS = 25_000_000  # 25 MP limite anti-decompression-bomb
 DEFAULT_MAX_DISK_BYTES = 800 * 1024 * 1024  # 800 MB teto de disco no SSD
 DEFAULT_WORKERS = 6
 DEFAULT_HTTP_TIMEOUT_SECS = 4.0
 DEFAULT_BATCH_SIZE = 100
 FAILED_COOLDOWN_SECS = 180.0
+REJECTED_COOLDOWN_SECS = 1800.0  # 30 min cache negativo para SVG/HTML/bomb/SSRF
+MAX_FAILED_CACHE_ENTRIES = 5000
 PRUNE_INTERVAL_WRITES = 80
 
 
+class _RejectedMediaError(ValueError):
+    """Erro controlado para payloads rejeitados permanentemente (SVG, HTML, bomb)."""
+
+
 def _sniff_mime_and_ext(data: bytes, content_type_header: str = "") -> tuple[str, str] | None:
-    """Valida magic bytes / content-type de imagem real e retorna (mime, extensao)."""
+    """Valida magic bytes / content-type de imagem raster real (bloqueia SVG/HTML/XML)."""
     if not data:
         return None
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -45,19 +57,22 @@ def _sniff_mime_and_ext(data: bytes, content_type_header: str = "") -> tuple[str
     if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
         return ("image/gif", ".gif")
     head_low = data[:256].lstrip().lower()
-    if head_low.startswith(b"<svg") or b"<svg" in head_low:
-        return ("image/svg+xml", ".svg")
-    # Rejeita explicitamente HTML / JSON / texto disfarçado
-    if head_low.startswith((b"<!doctype", b"<html", b"{", b"[")):
+    # Rejeita explicitamente SVG / XML / HTML / script / JSON disfarcados antes do fallback de header
+    if (
+        head_low.startswith((b"<!doctype", b"<html", b"<svg", b"<?xml", b"<script", b"{", b"["))
+        or b"<svg" in head_low
+        or b"<script" in head_low
+    ):
         return None
-    ct = (content_type_header or "").lower()
-    if ct.startswith("image/"):
-        if "webp" in ct:
-            return ("image/webp", ".webp")
-        if "png" in ct:
-            return ("image/png", ".png")
-        if "jpeg" in ct or "jpg" in ct:
-            return ("image/jpeg", ".jpg")
+    ct = (content_type_header or "").split(";")[0].strip().lower()
+    if ct == "image/webp":
+        return ("image/webp", ".webp")
+    if ct == "image/png":
+        return ("image/png", ".png")
+    if ct in {"image/jpeg", "image/jpg"}:
+        return ("image/jpeg", ".jpg")
+    if ct == "image/gif":
+        return ("image/gif", ".gif")
     return None
 
 
@@ -67,19 +82,24 @@ def _compress_thumbnail_bytes(
     detected_ext: str,
     *,
     max_width: int = MAX_THUMB_WIDTH,
-) -> tuple[bytes, str, str]:
-    """Redimensiona (<= 320px largura) e comprime em WebP/JPEG via Pillow quando disponivel."""
-    if detected_mime in {"image/svg+xml", "image/gif"}:
-        return (raw_data, detected_mime, detected_ext)
+) -> tuple[bytes, str, str] | None:
+    """Redimensiona (<= 320px largura) e comprime em WebP/JPEG via Pillow respeitando limite de 25 MP."""
+    if detected_mime == "image/svg+xml":
+        return None
     try:
         from PIL import Image
 
         with Image.open(io.BytesIO(raw_data)) as img:
-            img.load()
             w, h = img.size
             if w <= 0 or h <= 0:
+                return None
+            if (w * h) > MAX_THUMB_PIXELS:
+                logger.debug("Miniatura rejeitada por excesso de pixels: %dx%d", w, h)
+                return None
+            if detected_mime == "image/gif":
                 return (raw_data, detected_mime, detected_ext)
 
+            img.load()
             if w > max_width:
                 new_h = max(1, int(round(h * (max_width / float(w)))))
                 resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
@@ -107,8 +127,12 @@ def _compress_thumbnail_bytes(
                     comp = out.getvalue()
                     if comp:
                         return (comp, "image/jpeg", ".jpg")
-    except Exception:
-        pass
+    except Exception as exc:
+        if type(exc).__name__ == "DecompressionBombError":
+            logger.debug("Miniatura rejeitada por DecompressionBombError: %s", exc)
+            return None
+        if detected_mime == "image/gif":
+            return None
     return (raw_data, detected_mime, detected_ext)
 
 
@@ -173,6 +197,9 @@ class ThumbCacheService:
             "follow_redirects": True,
             "verify": False,
             "headers": {"User-Agent": USER_AGENT},
+            "event_hooks": {
+                "request": [build_ssrf_request_hook(resolve_dns=(http_transport is None))],
+            },
         }
         if http_transport is not None:
             client_kwargs["transport"] = http_transport
@@ -201,12 +228,22 @@ class ThumbCacheService:
     def url_hash(url: str) -> str:
         return hashlib.sha1(url.strip().encode("utf-8")).hexdigest()
 
+    def _mark_failed_locked(self, clean: str, *, rejected: bool = False) -> None:
+        now = time.monotonic()
+        self._failed_count += 1
+        ttl = REJECTED_COOLDOWN_SECS if rejected else FAILED_COOLDOWN_SECS
+        self._failed_until[clean] = now + ttl
+        if len(self._failed_until) > MAX_FAILED_CACHE_ENTRIES:
+            stale = [u for u, until in self._failed_until.items() if until <= now]
+            for u in stale:
+                self._failed_until.pop(u, None)
+
     def find_cached_file(self, url: str) -> Path | None:
         clean = (url or "").strip()
         if not clean.startswith(("http://", "https://")):
             return None
         digest = self.url_hash(clean)
-        for ext in (".webp", ".jpg", ".png", ".gif", ".svg"):
+        for ext in (".webp", ".jpg", ".png", ".gif"):
             p = self._cache_dir / f"{digest}{ext}"
             if p.is_file():
                 return p
@@ -241,7 +278,7 @@ class ThumbCacheService:
         if self._stop_event.is_set() or not url:
             return None
         clean = url.strip()
-        if not is_safe_http_url(clean):
+        if not is_safe_http_url(clean) or not is_safe_media_fetch_url(clean, resolve_dns=False):
             return None
 
         # 1. Hit instantaneo em SSD
@@ -293,11 +330,20 @@ class ThumbCacheService:
             raw_bytes = b"".join(raw_chunks)
             sniffed = _sniff_mime_and_ext(raw_bytes, ct_header)
             if sniffed is None:
-                raise ValueError("Conteudo nao e uma imagem valida")
+                legacy_svg = self._cache_dir / f"{self.url_hash(clean)}.svg"
+                if legacy_svg.exists():
+                    try:
+                        legacy_svg.unlink()
+                    except OSError:
+                        pass
+                raise _RejectedMediaError("Conteudo nao e uma imagem raster valida")
 
-            comp_bytes, final_mime, final_ext = _compress_thumbnail_bytes(
+            comp_result = _compress_thumbnail_bytes(
                 raw_bytes, sniffed[0], sniffed[1], max_width=MAX_THUMB_WIDTH
             )
+            if comp_result is None:
+                raise _RejectedMediaError("Imagem rejeitada pelo limite de pixels ou formato")
+            comp_bytes, final_mime, final_ext = comp_result
             digest = self.url_hash(clean)
             target_path = self._cache_dir / f"{digest}{final_ext}"
             tmp_path = self._cache_dir / f".{digest}.{threading.get_ident()}.tmp"
@@ -330,10 +376,12 @@ class ThumbCacheService:
                 self.prune_if_needed()
 
             result = (comp_bytes, final_mime)
+        except (UnsafeMediaUrlError, _RejectedMediaError):
+            with self._lock:
+                self._mark_failed_locked(clean, rejected=True)
         except Exception:
             with self._lock:
-                self._failed_count += 1
-                self._failed_until[clean] = time.monotonic() + FAILED_COOLDOWN_SECS
+                self._mark_failed_locked(clean, rejected=False)
         finally:
             with self._lock:
                 evt = self._in_flight.pop(clean, None)

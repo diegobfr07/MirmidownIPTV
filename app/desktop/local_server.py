@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from app.core.net_guard import ALLOWED_RASTER_MIME_TYPES, is_safe_media_fetch_url
 from app.core.security import is_safe_http_url
 from app.utils.image_cache import ImageCache
 
@@ -64,6 +65,7 @@ class LocalAssetServer:
         web_dir = self._web_dir
         assets_dir = self._assets_dir
         image_cache = self._image_cache
+        bound_port: list[int] = [0]
 
         class _Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -71,7 +73,23 @@ class LocalAssetServer:
             def log_message(self, format: str, *args: object) -> None:
                 return  # Evita poluir stdout/stderr com logs de cada asset
 
+            def _is_allowed_host(self) -> bool:
+                host = (self.headers.get("Host") or "").strip().lower()
+                if not host:
+                    return False
+                port = bound_port[0]
+                if port <= 0:
+                    return False
+                allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+                if port == 80:
+                    allowed.update({"127.0.0.1", "localhost", "[::1]"})
+                return host in allowed
+
             def do_GET(self) -> None:  # noqa: N802
+                if not self._is_allowed_host():
+                    self._send_empty(HTTPStatus.FORBIDDEN)
+                    return
+
                 parsed = urlparse(self.path)
                 rel_path = unquote(parsed.path)
 
@@ -79,7 +97,11 @@ class LocalAssetServer:
                     params = parse_qs(parsed.query)
                     token = (params.get("u") or [""])[0]
                     remote = decode_thumb_token(token)
-                    if not remote or not is_safe_http_url(remote):
+                    if (
+                        not remote
+                        or not is_safe_http_url(remote)
+                        or not is_safe_media_fetch_url(remote, resolve_dns=False)
+                    ):
                         self._send_empty(HTTPStatus.BAD_REQUEST)
                         return
                     result = image_cache.fetch_bytes(remote, timeout_secs=5.5)
@@ -87,7 +109,19 @@ class LocalAssetServer:
                         self._send_empty(HTTPStatus.NOT_FOUND)
                         return
                     data, mime = result
-                    self._send_bytes(data, mime, cache_control="public, max-age=86400")
+                    mime_base = (mime or "").split(";")[0].strip().lower()
+                    if mime_base not in ALLOWED_RASTER_MIME_TYPES:
+                        self._send_empty(HTTPStatus.NOT_FOUND)
+                        return
+                    self._send_bytes(
+                        data,
+                        mime_base,
+                        cache_control="public, max-age=86400",
+                        extra_headers={
+                            "X-Content-Type-Options": "nosniff",
+                            "Content-Security-Policy": "sandbox",
+                        },
+                    )
                     return
 
                 if rel_path.startswith("/assets/"):
@@ -115,14 +149,29 @@ class LocalAssetServer:
                     self._send_empty(HTTPStatus.INTERNAL_SERVER_ERROR)
                     return
                 mime, _ = mimetypes.guess_type(str(path))
-                self._send_bytes(data, mime or "application/octet-stream", cache_control=cache_control)
+                self._send_bytes(
+                    data,
+                    mime or "application/octet-stream",
+                    cache_control=cache_control,
+                    extra_headers={"X-Content-Type-Options": "nosniff"},
+                )
 
-            def _send_bytes(self, data: bytes, content_type: str, *, cache_control: str) -> None:
+            def _send_bytes(
+                self,
+                data: bytes,
+                content_type: str,
+                *,
+                cache_control: str,
+                extra_headers: dict[str, str] | None = None,
+            ) -> None:
                 try:
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", content_type)
                     self.send_header("Content-Length", str(len(data)))
                     self.send_header("Cache-Control", cache_control)
+                    if extra_headers:
+                        for header_name, header_val in extra_headers.items():
+                            self.send_header(header_name, header_val)
                     self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(data)
@@ -141,6 +190,7 @@ class LocalAssetServer:
         server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         server.daemon_threads = True
         port = server.server_address[1]
+        bound_port[0] = port
         self._server = server
         self._base_url = f"http://127.0.0.1:{port}"
         self._thread = threading.Thread(target=server.serve_forever, name="mirmidown2-http", daemon=True)
