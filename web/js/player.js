@@ -1,6 +1,7 @@
 /* Controlador do Player Hibrido (libmpv nativo em Win32 HWND + controles HTML glassmorphism) */
 (function () {
   const AUTO_HIDE_MS = 2500;
+  const BUFFER_SPINNER_DEBOUNCE_MS = 1000;
   const SEEK_GUARD_MS = 900;
   const PAUSE_GUARD_MS = 400;
   const POPUP_POLL_GUARD_MS = 450;
@@ -56,6 +57,9 @@
     lastClosedAt: 0,
     pollTimer: null,
     hideTimer: null,
+    bufferTimer: null,
+    bufferPending: false,
+    bufferSpinnerVisible: false,
     resizeObserver: null,
     tracksSig: "",
     currentTracks: [],
@@ -104,6 +108,7 @@
     els.statusBar = document.getElementById("player-status-bar");
     els.statusMsg = document.getElementById("player-status-msg");
     els.retryBtn = document.getElementById("player-retry-btn");
+    els.bufferSpinner = document.getElementById("player-buffer-spinner");
     els.backBtn = document.getElementById("player-back-btn");
     els.favBtn = document.getElementById("player-fav-btn");
     els.fsBtn = document.getElementById("player-fs-btn");
@@ -699,6 +704,41 @@
     }
   }
 
+  function hideBufferSpinner() {
+    if (state.bufferTimer) {
+      clearTimeout(state.bufferTimer);
+      state.bufferTimer = null;
+    }
+    state.bufferPending = false;
+    state.bufferSpinnerVisible = false;
+    if (els.bufferSpinner) {
+      els.bufferSpinner.classList.add("hidden");
+    }
+  }
+
+  function scheduleBufferSpinner() {
+    if (!state.active || state.miniMode || state.isPaused) {
+      hideBufferSpinner();
+      return;
+    }
+    if (state.bufferSpinnerVisible || state.bufferPending) {
+      return;
+    }
+    state.bufferPending = true;
+    state.bufferTimer = setTimeout(() => {
+      state.bufferTimer = null;
+      if (!state.active || state.miniMode || state.isPaused || !state.bufferPending) {
+        state.bufferPending = false;
+        return;
+      }
+      state.bufferPending = false;
+      state.bufferSpinnerVisible = true;
+      if (els.bufferSpinner) {
+        els.bufferSpinner.classList.remove("hidden");
+      }
+    }, BUFFER_SPINNER_DEBOUNCE_MS);
+  }
+
   function updateFullscreenHudOverlay() {
     if (!window.MirmidownApi || typeof window.MirmidownApi.set_fullscreen_hud_insets !== "function") {
       return;
@@ -1194,6 +1234,9 @@
     if (state.isLive && nextPaused) {
       enterManualLiveTimeshift(state.position);
     }
+    if (nextPaused) {
+      hideBufferSpinner();
+    }
     renderPlayPauseButton(nextPaused);
     if (state.isLive) {
       renderSeekDisplay(state.position);
@@ -1205,6 +1248,9 @@
         state.isPaused = Boolean(res.paused);
         state.pauseTarget = state.isPaused;
         state.pauseGuardUntilMs = Date.now() + PAUSE_GUARD_MS;
+        if (state.isPaused) {
+          hideBufferSpinner();
+        }
         renderPlayPauseButton(state.isPaused);
         if (state.isLive) {
           renderSeekDisplay(state.position);
@@ -1469,22 +1515,35 @@
         updateFullscreenUI(Boolean(st.fullscreen));
       }
 
-      // Status bar: limpa imediatamente assim que o video comeca a tocar (core-idle==false ou pos>0)
+      const isBuffering =
+        (ps === "buffering" || Boolean(st.paused_for_cache)) &&
+        !state.isPaused &&
+        ps !== "error" &&
+        !st.error &&
+        ps !== "stopped" &&
+        ps !== "reconnecting";
+      if (isBuffering) {
+        scheduleBufferSpinner();
+      } else {
+        hideBufferSpinner();
+      }
+
+      // Status bar: apenas erro, conexao inicial ou reconexao (buffering usa spinner circular com debounce de 1s)
       if (ps === "error" || st.error) {
         els.statusBar.classList.remove("hidden");
         els.statusBar.classList.add("error");
         els.statusMsg.textContent = st.error || "Falha ao reproduzir este stream.";
         els.retryBtn.classList.remove("hidden");
-      } else if (activelyRendering && ps !== "buffering" && ps !== "reconnecting") {
+      } else if (ps === "reconnecting") {
+        els.statusBar.classList.remove("hidden", "error");
+        els.statusMsg.textContent = "Reconectando stream...";
+        els.retryBtn.classList.add("hidden");
+      } else if (activelyRendering) {
         els.statusBar.classList.add("hidden");
         els.statusBar.classList.remove("error");
       } else if (ps === "loading" || ps === "connecting") {
         els.statusBar.classList.remove("hidden", "error");
         els.statusMsg.textContent = "Conectando ao stream...";
-        els.retryBtn.classList.add("hidden");
-      } else if (ps === "buffering" || ps === "reconnecting") {
-        els.statusBar.classList.remove("hidden", "error");
-        els.statusMsg.textContent = ps === "reconnecting" ? "Reconectando stream..." : "Carregando buffer...";
         els.retryBtn.classList.add("hidden");
       } else {
         els.statusBar.classList.add("hidden");
@@ -1601,6 +1660,7 @@
     state.manualStopRequested = false;
     state.eofHandledSessionId = null;
     state.nextEpLookupInFlight = false;
+    hideBufferSpinner();
     cancelNextEpisodeCountdown();
     if (state.miniMode) {
       state.miniMode = false;
@@ -1704,6 +1764,7 @@
     cancelNextEpisodeCountdown();
     closeAllDropups(true);
     clearAutoHide();
+    hideBufferSpinner();
     state.miniMode = true;
     state.lastMiniViewportSig = "";
     state.lastViewportSig = "";
@@ -1754,6 +1815,7 @@
     updateResolutionBadge("", 0, 0);
     stopPolling();
     clearAutoHide();
+    hideBufferSpinner();
     closeAllDropups(true);
     updateFullscreenUI(false);
     if (wasMini && window.MirmidownApi && typeof window.MirmidownApi.set_mini_player_mode === "function") {

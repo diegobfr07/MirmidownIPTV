@@ -184,6 +184,17 @@
           <!-- Area exata onde a janela filha Win32 do libmpv e ancorada via ResizeObserver -->
           <div id="video-viewport" class="video-viewport"></div>
 
+          <!-- Spinner circular minimalista centralizado para buffering prolongado (>= 1s) -->
+          <div
+            id="player-buffer-spinner"
+            class="player-buffer-spinner hidden"
+            role="status"
+            aria-live="polite"
+            aria-label="Carregando vídeo"
+          >
+            <span class="player-buffer-ring" aria-hidden="true"></span>
+          </div>
+
           <!-- Cartao de contagem regressiva de proximo episodio (exclusivo para series ao fim natural) -->
           <div id="next-episode-card" class="next-episode-card hidden" role="dialog" aria-live="polite" aria-label="Próximo episódio">
             <div class="next-ep-header">

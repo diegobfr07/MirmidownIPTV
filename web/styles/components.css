@@ -2515,6 +2515,37 @@ input[type="number"]::-webkit-outer-spin-button {
   z-index: 1;
 }
 
+.player-buffer-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.player-buffer-spinner.hidden {
+  display: none;
+}
+
+.player-buffer-ring {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(233, 213, 255, 0.92);
+  animation: spin 0.85s linear infinite;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+
 .player-controls {
   position: absolute;
   bottom: 0;
@@ -2579,6 +2610,13 @@ input[type="number"]::-webkit-outer-spin-button {
   left: 0;
   right: 0;
   z-index: 19;
+}
+
+.app-shell.player-fullscreen #player-buffer-spinner,
+#view-player.is-fullscreen #player-buffer-spinner,
+#view-player:fullscreen #player-buffer-spinner {
+  position: fixed;
+  z-index: 18;
 }
 
 .app-shell.player-fullscreen #player-controls,
