@@ -184,6 +184,13 @@ class ApiBridge:
         )
         self._mpv_host = mpv_host or NativeMpvHost()
         self._mpv_host.set_video_aspect_provider(self._get_active_video_aspect_ratio)
+        self._mpv_host.configure_pip(
+            enabled=media_service.get_all_settings().get("pip_on_minimize", "1") != "0",
+            is_playback_active=self._is_playback_active_for_pip,
+            get_metadata=self._get_pip_metadata,
+            on_toggle_pause=self._handle_pip_toggle_pause,
+            on_close=self._handle_pip_close,
+        )
         self._window: Any = None
         self._is_fullscreen = False
         self._catalog_revision = 1
@@ -725,6 +732,7 @@ class ApiBridge:
             "batch_state": self.get_batch_import_status(),
             "analysis_state": self.get_playlist_analysis_status(),
             "auto_boost_on_startup": self._media_service.get_all_settings().get("auto_boost_on_startup", "0") == "1",
+            "pip_on_minimize": self._media_service.get_all_settings().get("pip_on_minimize", "1") != "0",
         }
 
     def _is_sync_or_batch_running(self) -> bool:
@@ -1846,6 +1854,7 @@ class ApiBridge:
             "timeshift_max_minutes": ts_minutes,
             "downloads_dir": str(self._download_service.get_downloads_dir()),
             "auto_boost_on_startup": s.get("auto_boost_on_startup", "0") == "1",
+            "pip_on_minimize": s.get("pip_on_minimize", "1") != "0",
             "mpv_version": self._engine.mpv_version if self._engine else "indisponivel",
             "db_path": str(self._paths.db_path),
         }
@@ -1886,6 +1895,10 @@ class ApiBridge:
                 "auto_boost_on_startup",
                 "1" if bool(prefs.get("auto_boost_on_startup")) else "0",
             )
+        if "pip_on_minimize" in prefs:
+            pip_enabled = bool(prefs.get("pip_on_minimize"))
+            self._media_service.set_setting("pip_on_minimize", "1" if pip_enabled else "0")
+            self._mpv_host.set_pip_enabled(pip_enabled)
 
         if prefs.get("downloads_dir"):
             self._download_service.set_downloads_dir(str(prefs["downloads_dir"]))
@@ -1910,7 +1923,11 @@ class ApiBridge:
 
     def factory_reset(self) -> dict[str, Any]:
         """Restauracao completa de fabrica: para midia/downloads, limpa banco/caches e restaura padroes."""
-        # 1. Para reproducao ativa, tela cheia e popups nativos
+        # 1. Para reproducao ativa, fecha PiP, tela cheia e popups nativos
+        try:
+            self._mpv_host.exit_pip(restore_main_window=False, stop_playback=False)
+        except Exception:
+            pass
         try:
             self.stop_playback()
         except Exception:
@@ -1978,6 +1995,7 @@ class ApiBridge:
             "timeshift_max_disk_mb": DEFAULT_TIMESHIFT_MAX_DISK_MB,
             "timeshift_max_minutes": 120,
             "auto_boost_on_startup": False,
+            "pip_on_minimize": True,
             "downloads_dir": str(default_dl_dir),
         })
         self._media_service.set_setting("volume", "80")
@@ -2053,6 +2071,7 @@ class ApiBridge:
             is_live=is_live,
             vlc_opts=vlc_opts if isinstance(vlc_opts, dict) else None,
         )
+        self._mpv_host.update_pip_metadata(title=item.title, is_live=is_live, is_paused=False)
         if item.source_id > 0:
             self._media_service.record_playback(item, position_seconds=resume, duration_seconds=0.0)
         return {
@@ -2081,10 +2100,12 @@ class ApiBridge:
             self._init_playback_engine(wid=self._mpv_host.wid)
         assert self._engine is not None
         self._engine.play(str(p), is_live=False, allow_local_file=True)
+        self._mpv_host.update_pip_metadata(title=item.title, is_live=False, is_paused=False)
         return {"ok": True, "item": _serialize_item(item), "is_live": False}
 
     def stop_playback(self) -> dict[str, Any]:
         self.close_native_player_menu(clear_guard=True)
+        self._mpv_host.exit_pip(restore_main_window=False, stop_playback=False)
         if self._engine is not None:
             if self._current_item is not None and self._current_item.source_id > 0:
                 self._enqueue_history_save(
@@ -2104,8 +2125,43 @@ class ApiBridge:
     def toggle_pause(self) -> dict[str, Any]:
         if self._engine is not None:
             self._engine.toggle_pause()
-            return {"ok": True, "paused": self._engine.is_paused()}
+            paused = bool(self._engine.is_paused())
+            self._mpv_host.update_pip_metadata(is_paused=paused)
+            return {"ok": True, "paused": paused}
         return {"ok": False, "paused": False}
+
+    def _is_playback_active_for_pip(self) -> bool:
+        if self._current_item is None:
+            return False
+        if self._mpv_host.is_visible:
+            return True
+        if self._engine is None:
+            return False
+        st = str(self._engine.get_cached_state().get("state") or "stopped").lower()
+        return st not in {"stopped", "idle", "error", ""}
+
+    def _get_pip_metadata(self) -> dict[str, Any]:
+        item = self._current_item
+        paused = False
+        if self._engine is not None:
+            try:
+                paused = bool(self._engine.is_paused())
+            except Exception:
+                paused = False
+        return {
+            "title": (item.title if item is not None else "Reproduzindo") or "Reproduzindo",
+            "is_live": bool(self._current_is_live),
+            "is_paused": paused,
+        }
+
+    def _handle_pip_toggle_pause(self) -> bool | None:
+        res = self.toggle_pause()
+        if res.get("ok"):
+            return bool(res.get("paused", False))
+        return None
+
+    def _handle_pip_close(self) -> None:
+        self.stop_playback()
 
     def seek(self, seconds: float) -> dict[str, Any]:
         if self._engine is not None:
@@ -2551,6 +2607,8 @@ class ApiBridge:
                 "active_menu_kind": active_menu_kind,
                 "transparent_overlay": bool(self._mpv_host.is_transparent_overlay_active),
                 "mini_player": bool(self._mpv_host.is_mini_player_active),
+                "pip_active": bool(self._mpv_host.is_pip_active),
+                "pip_closed_seq": int(self._mpv_host.pip_closed_seq),
             }
         snap = self._engine.get_cached_state()
         snap["is_live"] = self._current_is_live
@@ -2564,6 +2622,8 @@ class ApiBridge:
         snap["active_menu_kind"] = active_menu_kind
         snap["transparent_overlay"] = bool(self._mpv_host.is_transparent_overlay_active)
         snap["mini_player"] = bool(self._mpv_host.is_mini_player_active)
+        snap["pip_active"] = bool(self._mpv_host.is_pip_active)
+        snap["pip_closed_seq"] = int(self._mpv_host.pip_closed_seq)
         return snap
 
     def get_playback_state(self) -> dict[str, Any]:
@@ -2669,6 +2729,7 @@ class ApiBridge:
 
         self._ram_watchdog.stop()
         self._telemetry_service.stop(flush=True)
+        self._mpv_host.exit_pip(restore_main_window=False, stop_playback=False)
         self._mpv_host.set_mini_player(False)
         self._mpv_host.hide()
         self._playlist_analyzer.shutdown()

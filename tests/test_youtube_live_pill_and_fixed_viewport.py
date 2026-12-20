@@ -82,7 +82,7 @@ def test_youtube_live_pill_html_css_js_contracts_and_shielding() -> None:
     # 6. Blindagem absoluta de app/main.py, app/desktop/win32_host.py e app/services/playback_service.py
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "CD7920602C7279D3AB9164644136E43FDE8C474D89CF138F00A3A796DDEF248D",
+        "app/desktop/win32_host.py": "E110FA225886432E8E9882D110F235C95731B3795F287CF070C34CDD0551D7C7",
         "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
     }
     for rel, sha in expected_shielded.items():

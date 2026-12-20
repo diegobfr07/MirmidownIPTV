@@ -36,6 +36,15 @@ MINI_PLAYER_HEIGHT = 192
 MINI_PLAYER_MARGIN = 16
 MINI_PLAYER_BAR_HEIGHT = 32
 
+# Dimensoes padrao da janela flutuante Picture-in-Picture (PiP) ao minimizar o app
+PIP_VIDEO_WIDTH = 360
+PIP_VIDEO_HEIGHT = 202
+PIP_BAR_HEIGHT = 32
+PIP_MARGIN = 16
+
+WM_NCLBUTTONDOWN = 0x00A1
+HTCAPTION = 2
+
 # COLORREF em formato BGR (0x00BBGGRR) — Identidade Roxo & Obsidiana
 DWM_CAPTION_COLOR_BGR = 0x0012070B        # #0B0712
 DWM_BORDER_COLOR_BGR = 0x00462238         # #382246 (roxo-escuro sutil ao restaurar)
@@ -230,6 +239,46 @@ def compute_mini_player_bounds(
     return (x, y, w, h)
 
 
+def compute_pip_window_bounds(
+    work_left: int,
+    work_top: int,
+    work_width: int,
+    work_height: int,
+    *,
+    video_width: int = PIP_VIDEO_WIDTH,
+    video_height: int = PIP_VIDEO_HEIGHT,
+    bar_height: int = PIP_BAR_HEIGHT,
+    margin: int = PIP_MARGIN,
+) -> tuple[int, int, int, int]:
+    """Calcula retangulo (x, y, w, h) da janela flutuante PiP no canto inferior direito da area util."""
+    wl = int(round(work_left))
+    wt = int(round(work_top))
+    ww = max(1, int(round(work_width)))
+    wh = max(1, int(round(work_height)))
+    m = max(0, int(round(margin)))
+    bh = max(0, int(round(bar_height)))
+    vw = max(1, int(round(video_width)))
+    vh = max(1, int(round(video_height)))
+    ratio = float(vw) / float(vh)
+
+    avail_w = max(1, ww - 2 * m)
+    avail_h = max(1, wh - 2 * m)
+    avail_vh = max(1, avail_h - bh)
+
+    eff_vw = min(vw, avail_w)
+    eff_vh = max(1, int(round(eff_vw / ratio)))
+    if eff_vh > min(vh, avail_vh):
+        eff_vh = min(vh, avail_vh)
+        eff_vw = max(1, int(round(eff_vh * ratio)))
+
+    total_w = max(1, min(avail_w, eff_vw))
+    total_h = max(1, min(avail_h, eff_vh + bh))
+
+    x = wl + max(0, ww - total_w - m)
+    y = wt + max(0, wh - total_h - m)
+    return (x, y, total_w, total_h)
+
+
 def apply_windows_dwm_chrome(hwnd: int | None) -> dict[str, bool]:
     """Aplica modo escuro (20/19), cantos arredondados (33=2), borda roxo-escuro (#382246) e barra (#0B0712) no HWND."""
     results = {
@@ -417,6 +466,23 @@ class NativeMpvHost:
         self._mini_player_mode: bool = False
         self._mini_dpr: float = 1.0
         self._mini_size_css: tuple[int, int, int] = (MINI_PLAYER_WIDTH, MINI_PLAYER_HEIGHT, MINI_PLAYER_MARGIN)
+        # Estado do Picture-in-Picture (PiP) nativo ao minimizar o app
+        self._pip_enabled: bool = True
+        self._pip_active: bool = False
+        self._pip_form: Any = None
+        self._pip_bar: Any = None
+        self._pip_title: str = "Reproduzindo"
+        self._pip_is_live: bool = False
+        self._pip_is_paused: bool = False
+        self._pip_closed_seq: int = 0
+        self._pre_minimize_window_state: str = "Normal"
+        self._pre_pip_mini_mode: bool = False
+        self._pre_pip_bounds: tuple[int, int, int, int] = (0, 0, 1, 1)
+        self._pip_playback_active_provider: Callable[[], bool] | None = None
+        self._pip_metadata_provider: Callable[[], dict[str, Any]] | None = None
+        self._on_pip_toggle_pause: Callable[[], bool | None] | None = None
+        self._on_pip_close: Callable[[], None] | None = None
+        self._pip_form_factory: Callable[[int, int, int, int], Any] | None = None
         self._base_bounds: tuple[int, int, int, int] = (0, 0, 1, 1)
         self._last_applied: tuple[int, int, int, int, bool, bool] | None = None
         self._hud_insets: tuple[int, int] = (0, 0)
@@ -460,6 +526,481 @@ class NativeMpvHost:
     @property
     def is_mini_player_active(self) -> bool:
         return self._mini_player_mode
+
+    @property
+    def is_pip_active(self) -> bool:
+        return self._pip_active
+
+    @property
+    def is_pip_enabled(self) -> bool:
+        return self._pip_enabled
+
+    @property
+    def pip_closed_seq(self) -> int:
+        return self._pip_closed_seq
+
+    def set_pip_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            self._pip_enabled = bool(enabled)
+
+    def configure_pip(
+        self,
+        *,
+        enabled: bool | None = None,
+        is_playback_active: Callable[[], bool] | None = None,
+        get_metadata: Callable[[], dict[str, Any]] | None = None,
+        on_toggle_pause: Callable[[], bool | None] | None = None,
+        on_close: Callable[[], None] | None = None,
+    ) -> None:
+        with self._lock:
+            if enabled is not None:
+                self._pip_enabled = bool(enabled)
+            if is_playback_active is not None:
+                self._pip_playback_active_provider = is_playback_active
+            if get_metadata is not None:
+                self._pip_metadata_provider = get_metadata
+            if on_toggle_pause is not None:
+                self._on_pip_toggle_pause = on_toggle_pause
+            if on_close is not None:
+                self._on_pip_close = on_close
+
+    def update_pip_metadata(
+        self,
+        *,
+        title: str | None = None,
+        is_live: bool | None = None,
+        is_paused: bool | None = None,
+    ) -> None:
+        with self._lock:
+            if title is not None:
+                self._pip_title = str(title).strip() or "Reproduzindo"
+            if is_live is not None:
+                self._pip_is_live = bool(is_live)
+            if is_paused is not None:
+                self._pip_is_paused = bool(is_paused)
+            bar = self._pip_bar
+            active = self._pip_active
+        if active and bar is not None and not getattr(bar, "IsDisposed", False):
+            def _invalidate() -> None:
+                try:
+                    if not getattr(bar, "IsDisposed", False):
+                        bar.Invalidate()
+                except Exception:
+                    pass
+
+            self._run_on_owner_thread(_invalidate)
+
+    def _create_pip_form_unlocked(self, x: int, y: int, w: int, h: int) -> tuple[Any, Any]:
+        """Cria janela WinForms flutuante sem bordas (TopMost, ShowInTaskbar=False) com barra de 32px arrastavel."""
+        if self._pip_form_factory is not None:
+            return (self._pip_form_factory(x, y, w, h), None)
+
+        import System.Drawing as Drawing  # type: ignore[import-not-found]
+        import System.Drawing.Drawing2D as Drawing2D  # type: ignore[import-not-found]
+        import System.Drawing.Text as DrawingText  # type: ignore[import-not-found]
+        import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+        pip_form = WinForms.Form()
+        pip_form.Text = "Mirmidown IPTV — PiP"
+        pip_form.FormBorderStyle = getattr(WinForms.FormBorderStyle, "None")
+        pip_form.TopMost = True
+        pip_form.ShowInTaskbar = False
+        pip_form.StartPosition = WinForms.FormStartPosition.Manual
+        pip_form.BackColor = Drawing.Color.FromArgb(12, 10, 20)
+        pip_form.Bounds = Drawing.Rectangle(int(x), int(y), int(w), int(h))
+
+        bar = WinForms.Panel()
+        bar.SetBounds(0, 0, int(w), PIP_BAR_HEIGHT)
+        bar.TabStop = False
+
+        btn_size = 24
+        btn_gap = 2
+        right_pad = 6
+        btn_top = (PIP_BAR_HEIGHT - btn_size) // 2
+        close_rect = (int(w) - right_pad - btn_size, btn_top, btn_size, btn_size)
+        expand_rect = (close_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
+        play_rect = (expand_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
+        btn_rects = {"play": play_rect, "expand": expand_rect, "close": close_rect}
+        hover_box: dict[str, str | None] = {"key": None}
+
+        def _hit_btn(px: int, py: int) -> str | None:
+            for key, (bx, by, bw, bh) in btn_rects.items():
+                if bx <= px <= bx + bw and by <= py <= by + bh:
+                    return key
+            return None
+
+        def _on_paint(_s: Any, e: Any) -> None:
+            g = e.Graphics
+            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            g.TextRenderingHint = DrawingText.TextRenderingHint.ClearTypeGridFit
+            rect = Drawing.Rectangle(0, 0, max(1, int(bar.Width)), PIP_BAR_HEIGHT)
+            grad = Drawing2D.LinearGradientBrush(
+                rect,
+                Drawing.Color.FromArgb(27, 20, 46),
+                Drawing.Color.FromArgb(19, 14, 34),
+                90.0,
+            )
+            try:
+                g.FillRectangle(grad, rect)
+            finally:
+                grad.Dispose()
+
+            with self._lock:
+                title = self._pip_title or "Reproduzindo"
+                is_live = bool(self._pip_is_live)
+                is_paused = bool(self._pip_is_paused)
+
+            tx = 10
+            if is_live:
+                dot_brush = Drawing.SolidBrush(Drawing.Color.FromArgb(239, 68, 68))
+                try:
+                    g.FillEllipse(dot_brush, tx, (PIP_BAR_HEIGHT - 7) // 2, 7, 7)
+                finally:
+                    dot_brush.Dispose()
+                tx += 13
+
+            max_tw = max(20, play_rect[0] - tx - 8)
+            font = Drawing.Font("Segoe UI", 9.0, Drawing.FontStyle.Bold)
+            fg = Drawing.SolidBrush(Drawing.Color.FromArgb(243, 240, 255))
+            fmt = Drawing.StringFormat()
+            fmt.Trimming = Drawing.StringTrimming.EllipsisCharacter
+            fmt.LineAlignment = Drawing.StringAlignment.Center
+            fmt.FormatFlags = Drawing.StringFormatFlags.NoWrap
+            try:
+                g.DrawString(title, font, fg, Drawing.RectangleF(float(tx), 0.0, float(max_tw), float(PIP_BAR_HEIGHT)), fmt)
+            finally:
+                fmt.Dispose()
+                fg.Dispose()
+                font.Dispose()
+
+            hov_key = hover_box["key"]
+            for key, (bx, by, bw, bh) in btn_rects.items():
+                if hov_key == key:
+                    hov_color = (
+                        Drawing.Color.FromArgb(85, 239, 68, 68)
+                        if key == "close"
+                        else Drawing.Color.FromArgb(65, 139, 92, 246)
+                    )
+                    hb = Drawing.SolidBrush(hov_color)
+                    try:
+                        path = _build_rounded_rect_path(bx, by, bw, bh, 5)
+                        try:
+                            g.FillPath(hb, path)
+                        finally:
+                            path.Dispose()
+                    finally:
+                        hb.Dispose()
+
+                ico_color = Drawing.Color.FromArgb(254, 202, 202) if (key == "close" and hov_key == key) else Drawing.Color.FromArgb(232, 226, 255)
+                pen = Drawing.Pen(ico_color, 1.6)
+                pen.StartCap = Drawing2D.LineCap.Round
+                pen.EndCap = Drawing2D.LineCap.Round
+                brush = Drawing.SolidBrush(ico_color)
+                try:
+                    cx = bx + bw // 2
+                    cy = by + bh // 2
+                    if key == "play":
+                        if is_paused:
+                            pts = [
+                                Drawing.PointF(float(cx - 3), float(cy - 5)),
+                                Drawing.PointF(float(cx + 5), float(cy)),
+                                Drawing.PointF(float(cx - 3), float(cy + 5)),
+                            ]
+                            g.FillPolygon(brush, pts)
+                        else:
+                            g.FillRectangle(brush, cx - 4, cy - 5, 3, 10)
+                            g.FillRectangle(brush, cx + 1, cy - 5, 3, 10)
+                    elif key == "expand":
+                        # Setas diagonais para expandir de volta ao app
+                        g.DrawLine(pen, cx + 1, cy - 1, cx + 5, cy - 5)
+                        g.DrawLine(pen, cx + 2, cy - 5, cx + 5, cy - 5)
+                        g.DrawLine(pen, cx + 5, cy - 5, cx + 5, cy - 2)
+                        g.DrawLine(pen, cx - 1, cy + 1, cx - 5, cy + 5)
+                        g.DrawLine(pen, cx - 5, cy + 2, cx - 5, cy + 5)
+                        g.DrawLine(pen, cx - 5, cy + 5, cx - 2, cy + 5)
+                    elif key == "close":
+                        g.DrawLine(pen, cx - 4, cy - 4, cx + 4, cy + 4)
+                        g.DrawLine(pen, cx + 4, cy - 4, cx - 4, cy + 4)
+                finally:
+                    brush.Dispose()
+                    pen.Dispose()
+
+        def _on_mouse_move(_s: Any, e: Any) -> None:
+            hit = _hit_btn(int(e.X), int(e.Y))
+            if hit != hover_box["key"]:
+                hover_box["key"] = hit
+                bar.Cursor = WinForms.Cursors.Hand if hit else WinForms.Cursors.SizeAll
+                bar.Invalidate()
+
+        def _on_mouse_leave(_s: Any, _e: Any) -> None:
+            if hover_box["key"] is not None:
+                hover_box["key"] = None
+                bar.Invalidate()
+
+        def _on_mouse_down(_s: Any, e: Any) -> None:
+            if getattr(e, "Button", None) != WinForms.MouseButtons.Left:
+                return
+            hit = _hit_btn(int(e.X), int(e.Y))
+            if hit == "play":
+                self.trigger_pip_play_pause()
+                return
+            if hit == "expand":
+                self.trigger_pip_expand()
+                return
+            if hit == "close":
+                self.trigger_pip_close()
+                return
+            # Arraste nativo da janela PiP pela barra superior
+            if sys.platform == "win32":
+                try:
+                    handle = getattr(pip_form, "Handle", None)
+                    if handle is not None:
+                        user32 = ctypes.windll.user32
+                        user32.ReleaseCapture()
+                        user32.SendMessageW(ctypes.c_void_p(int(handle.ToInt64())), WM_NCLBUTTONDOWN, HTCAPTION, 0)
+                except Exception:
+                    pass
+
+        def _on_dbl_click(_s: Any, e: Any) -> None:
+            if _hit_btn(int(getattr(e, "X", -1)), int(getattr(e, "Y", -1))) is None:
+                self.trigger_pip_expand()
+
+        def _on_form_closing(_s: Any, _e: Any) -> None:
+            # Garante devolucao segura do Panel antes do Dispose caso fechado externamente
+            if self._pip_active:
+                self._exit_pip_unlocked(restore_main_window=False, stop_playback=False)
+
+        bar.Paint += _on_paint
+        bar.MouseMove += _on_mouse_move
+        bar.MouseLeave += _on_mouse_leave
+        bar.MouseDown += _on_mouse_down
+        bar.DoubleClick += _on_dbl_click
+        pip_form.Controls.Add(bar)
+        pip_form.FormClosing += _on_form_closing
+        return (pip_form, bar)
+
+    def _enter_pip_unlocked(self, form: Any, panel: Any) -> bool:
+        if self._pip_active or not self._pip_enabled:
+            return False
+        if form is None or panel is None or getattr(form, "IsDisposed", False) or getattr(panel, "IsDisposed", False):
+            return False
+        provider = self._pip_playback_active_provider
+        if provider is not None:
+            try:
+                is_playing = bool(provider())
+            except Exception:
+                is_playing = False
+        else:
+            is_playing = bool(self._visible)
+        if not is_playing:
+            return False
+
+        meta_provider = self._pip_metadata_provider
+        if meta_provider is not None:
+            try:
+                meta = meta_provider() or {}
+                if meta.get("title"):
+                    self._pip_title = str(meta["title"]).strip() or "Reproduzindo"
+                if "is_live" in meta:
+                    self._pip_is_live = bool(meta["is_live"])
+                if "is_paused" in meta:
+                    self._pip_is_paused = bool(meta["is_paused"])
+            except Exception:
+                pass
+
+        work_area = self._get_form_work_area(form) or (0, 0, 1920, 1040)
+        wl, wt, ww, wh = work_area
+        px, py, pw, ph = compute_pip_window_bounds(wl, wt, ww, wh)
+
+        with self._lock:
+            self._pre_pip_mini_mode = bool(self._mini_player_mode)
+            self._pre_pip_bounds = self._base_bounds
+
+        try:
+            pip_form, pip_bar = self._create_pip_form_unlocked(px, py, pw, ph)
+            if hasattr(form, "Controls") and hasattr(form.Controls, "Remove"):
+                form.Controls.Remove(panel)
+            if hasattr(pip_form, "Controls") and hasattr(pip_form.Controls, "Add"):
+                pip_form.Controls.Add(panel)
+
+            vid_h = max(1, int(ph) - PIP_BAR_HEIGHT)
+            panel.SetBounds(0, PIP_BAR_HEIGHT, int(pw), vid_h)
+            self._apply_panel_region_unlocked(panel, int(pw), vid_h, 0, 0)
+            panel.Visible = True
+            panel.BringToFront()
+
+            with self._lock:
+                self._pip_form = pip_form
+                self._pip_bar = pip_bar
+                self._pip_active = True
+                self._last_applied = None
+
+            pip_form.Show()
+            try:
+                handle = getattr(pip_form, "Handle", None)
+                if handle is not None:
+                    apply_popup_rounded_chrome(int(handle.ToInt64()), pip_form, radius=10)
+            except Exception:
+                pass
+            return True
+        except Exception as exc:
+            logger.warning("Aviso ao ativar janela Picture-in-Picture (PiP): %s", exc)
+            with self._lock:
+                self._pip_active = False
+                self._pip_form = None
+                self._pip_bar = None
+            try:
+                if hasattr(form, "Controls") and hasattr(form.Controls, "Add"):
+                    form.Controls.Add(panel)
+            except Exception:
+                pass
+            return False
+
+    def _exit_pip_unlocked(self, *, restore_main_window: bool = False, stop_playback: bool = False) -> bool:
+        with self._lock:
+            pip_form = self._pip_form
+            was_active = self._pip_active
+            form = self._native_form
+            panel = self._panel
+            saved_bounds = self._pre_pip_bounds
+            saved_mini = self._pre_pip_mini_mode
+            saved_ws = self._pre_minimize_window_state
+            self._pip_active = False
+            self._pip_form = None
+            self._pip_bar = None
+            self._last_applied = None
+
+        if not was_active and pip_form is None:
+            return False
+
+        # Ordem critica: devolve Panel ao Form principal ANTES de fechar/descartar pip_form (preserva HWND libmpv)
+        if pip_form is not None and panel is not None:
+            try:
+                if hasattr(pip_form, "Controls") and hasattr(pip_form.Controls, "Remove"):
+                    pip_form.Controls.Remove(panel)
+            except Exception:
+                pass
+        if form is not None and panel is not None and not getattr(form, "IsDisposed", False) and not getattr(panel, "IsDisposed", False):
+            try:
+                if hasattr(form, "Controls") and hasattr(form.Controls, "Add"):
+                    form.Controls.Add(panel)
+            except Exception:
+                pass
+
+        if pip_form is not None:
+            try:
+                if not getattr(pip_form, "IsDisposed", False):
+                    pip_form.Close()
+                    pip_form.Dispose()
+            except Exception:
+                pass
+
+        if stop_playback:
+            if panel is not None and not getattr(panel, "IsDisposed", False):
+                try:
+                    self._apply_panel_region_unlocked(panel, 1, 1, 0, 0)
+                    panel.Visible = False
+                    if self._transparent_webview_mode:
+                        self._ensure_transparent_overlay_unlocked(panel)
+                except Exception:
+                    pass
+            with self._lock:
+                self._mini_player_mode = False
+                self._visible = False
+                self._pip_closed_seq += 1
+                close_cb = self._on_pip_close
+            if close_cb is not None:
+                try:
+                    close_cb()
+                except Exception as exc:
+                    logger.debug("Aviso ao encerrar reproducao ao fechar PiP: %s", exc)
+            return True
+
+        if restore_main_window and form is not None and not getattr(form, "IsDisposed", False):
+            try:
+                target_ws_name = "Maximized" if saved_ws == "Maximized" else "Normal"
+                try:
+                    import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
+
+                    form.WindowState = (
+                        WinForms.FormWindowState.Maximized
+                        if target_ws_name == "Maximized"
+                        else WinForms.FormWindowState.Normal
+                    )
+                except Exception:
+                    form.WindowState = target_ws_name
+                self._last_window_state = target_ws_name
+                if hasattr(form, "Activate"):
+                    form.Activate()
+            except Exception as exc:
+                logger.debug("Aviso ao restaurar janela principal ao expandir PiP: %s", exc)
+
+        if panel is not None and not getattr(panel, "IsDisposed", False):
+            ix, iy, iw, ih = saved_bounds
+            try:
+                panel.SetBounds(int(ix), int(iy), max(1, int(iw)), max(1, int(ih)))
+                self._apply_panel_region_unlocked(panel, max(1, int(iw)), max(1, int(ih)), 0, 0)
+                panel.Visible = True
+                with self._lock:
+                    self._visible = True
+                    self._mini_player_mode = saved_mini
+                if saved_mini:
+                    panel.BringToFront()
+                elif self._transparent_webview_mode:
+                    self._ensure_transparent_overlay_unlocked(panel)
+                else:
+                    panel.BringToFront()
+            except Exception as exc:
+                logger.debug("Aviso ao restaurar painel libmpv ao sair do PiP: %s", exc)
+
+        self._window_resize_seq += 1
+        return True
+
+    def enter_pip(self) -> bool:
+        """Ativa a janela flutuante PiP na thread proprietaria WinForms."""
+        result = {"ok": False}
+
+        def _do() -> None:
+            result["ok"] = self._enter_pip_unlocked(self._native_form, self._panel)
+
+        self._run_on_owner_thread(_do)
+        return result["ok"]
+
+    def exit_pip(self, *, restore_main_window: bool = False, stop_playback: bool = False) -> bool:
+        """Fecha a janela flutuante PiP devolvendo o libmpv ao Form principal."""
+        with self._lock:
+            if not self._pip_active and self._pip_form is None:
+                return False
+        result = {"ok": False}
+
+        def _do() -> None:
+            result["ok"] = self._exit_pip_unlocked(
+                restore_main_window=restore_main_window,
+                stop_playback=stop_playback,
+            )
+
+        self._run_on_owner_thread(_do)
+        return result["ok"]
+
+    def trigger_pip_play_pause(self) -> bool | None:
+        cb = self._on_pip_toggle_pause
+        paused: bool | None = None
+        if cb is not None:
+            try:
+                paused = cb()
+            except Exception:
+                paused = None
+        if paused is None:
+            with self._lock:
+                paused = not self._pip_is_paused
+        self.update_pip_metadata(is_paused=bool(paused))
+        return bool(paused)
+
+    def trigger_pip_expand(self) -> bool:
+        return self.exit_pip(restore_main_window=True, stop_playback=False)
+
+    def trigger_pip_close(self) -> bool:
+        return self.exit_pip(restore_main_window=False, stop_playback=True)
 
     @staticmethod
     def _resolve_webview_control(native_form: Any) -> Any:
@@ -705,6 +1246,17 @@ class NativeMpvHost:
             is_fs = bool(getattr(form, "is_fullscreen", False))
             cur_ws = self._read_window_state_name(form)
             prev_ws = self._last_window_state
+            if cur_ws == "Minimized":
+                if prev_ws in ("Normal", "Maximized"):
+                    self._pre_minimize_window_state = prev_ws
+                self._last_window_state = cur_ws
+                if not self._pip_active and self._pip_enabled:
+                    self._enter_pip_unlocked(form, panel)
+                return
+            if cur_ws and cur_ws != "Minimized" and self._pip_active:
+                self._last_window_state = cur_ws
+                self._exit_pip_unlocked(restore_main_window=False, stop_playback=False)
+                return
             if cur_ws:
                 self._last_window_state = cur_ws
             if not is_fs:
@@ -1117,6 +1669,12 @@ class NativeMpvHost:
                     bar_height=int(round(MINI_PLAYER_BAR_HEIGHT * scale)),
                 )
             with self._lock:
+                if self._pip_active:
+                    self._pre_pip_mini_mode = True
+                    self._pre_pip_bounds = (ix, iy, iw, ih)
+                    self._base_bounds = (ix, iy, iw, ih)
+                    self._visible = True
+                    return
                 self._mini_player_mode = True
                 self._mini_dpr = scale
                 self._hud_insets = (0, 0)
@@ -1153,6 +1711,12 @@ class NativeMpvHost:
         target = (ix, iy, iw, ih, eff_visible, False)
 
         with self._lock:
+            if self._pip_active and eff_visible:
+                self._pre_pip_mini_mode = False
+                self._pre_pip_bounds = (ix, iy, iw, ih)
+                self._base_bounds = (ix, iy, iw, ih)
+                self._visible = True
+                return
             self._mini_player_mode = False
             self._base_bounds = (ix, iy, iw, ih)
             self._visible = eff_visible
@@ -2192,6 +2756,7 @@ class NativeMpvHost:
 
     def hide(self) -> None:
         self.close_native_popup_menu()
+        self.exit_pip(restore_main_window=False, stop_playback=False)
         with self._lock:
             self._hud_insets = (0, 0)
             self._mini_player_mode = False

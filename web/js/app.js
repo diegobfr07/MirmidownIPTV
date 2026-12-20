@@ -4569,6 +4569,19 @@
           </label>
         </div>
 
+        <div class="settings-toggle-block" id="pref-pip-minimize-row">
+          <label class="booster-toggle-row" for="pref-pip-on-minimize">
+            <div class="booster-toggle-copy">
+              <span class="booster-toggle-title">Picture-in-Picture (PiP) ao minimizar</span>
+              <span class="booster-toggle-desc">Mantém o vídeo em uma janela flutuante no canto da tela ao minimizar o aplicativo.</span>
+            </div>
+            <span class="booster-switch">
+              <input type="checkbox" id="pref-pip-on-minimize" ${settings.pip_on_minimize !== false ? "checked" : ""} />
+              <span class="booster-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+
         <div class="inline-row" style="justify-content:space-between;flex-wrap:wrap;">
           <span class="catalog-meta">Banco SQLite: ${esc(settings.db_path)}</span>
           <button type="button" class="btn btn-primary" id="pref-save-btn">
@@ -4820,6 +4833,7 @@
         timeshift_max_disk_mb: tsDiskMb,
         downloads_dir: view.querySelector("#pref-dl-dir").value,
         auto_boost_on_startup: Boolean(view.querySelector("#pref-auto-boost")?.checked),
+        pip_on_minimize: Boolean(view.querySelector("#pref-pip-on-minimize")?.checked),
       };
     };
 
@@ -4830,6 +4844,18 @@
           res.settings?.auto_boost_on_startup
             ? "Boost automático ao iniciar ativado."
             : "Boost automático ao iniciar desativado.",
+          "success"
+        );
+      }
+    });
+
+    view.querySelector("#pref-pip-on-minimize")?.addEventListener("change", async () => {
+      const res = await window.MirmidownApi.save_settings(buildSettingsPayload());
+      if (res && res.ok) {
+        showToast(
+          res.settings?.pip_on_minimize !== false
+            ? "Picture-in-Picture ao minimizar ativado."
+            : "Picture-in-Picture ao minimizar desativado.",
           "success"
         );
       }

@@ -64,6 +64,7 @@
     lastPointerActivityMs: 0,
     lastDoubleClickSeq: 0,
     lastWindowResizeSeq: 0,
+    lastPipClosedSeq: 0,
     nativePopupOpen: false,
     transparentOverlay: false,
     controlsHidden: false,
@@ -1332,6 +1333,15 @@
               }
             })
           );
+        }
+      }
+      const nativePipClosedSeq = Number(st.pip_closed_seq) || 0;
+      if (nativePipClosedSeq > state.lastPipClosedSeq) {
+        const hadBaseline = state.pollBaselineReady;
+        state.lastPipClosedSeq = nativePipClosedSeq;
+        if (hadBaseline && state.active) {
+          closePlayer(!state.miniMode);
+          return;
         }
       }
       state.pollBaselineReady = true;
