@@ -274,6 +274,131 @@ def test_pip_activate_on_minimize_restore_expand_close_and_disabled() -> None:
     assert len(created_pips) == pips_before
 
 
+def test_pip_hide_to_background_keeps_playback_and_restores_without_stop(tmp_path: Path) -> None:
+    events: list[str] = []
+    created_pips: list[_FakePipForm] = []
+    host = NativeMpvHost()
+    main_form = _FakeMainForm(events)
+    panel = _FakeControl("panel", events)
+    webview = _FakeControl("webview", events)
+    main_form.Controls.Add(panel)
+
+    host._native_form = main_form
+    host._panel = panel
+    host._webview = webview
+    host._transparent_webview_mode = True
+    host._last_window_state = "Maximized"
+
+    paused_state = {"paused": False, "toggles": 0}
+    close_calls = {"count": 0}
+
+    host._pip_form_factory = lambda x, y, w, h: (
+        created_pips.append(_FakePipForm(x, y, w, h, events)) or created_pips[-1]
+    )
+    host.configure_pip(
+        enabled=True,
+        is_playback_active=lambda: True,
+        get_metadata=lambda: {"title": "Canal AO VIVO", "is_live": True, "is_paused": paused_state["paused"]},
+        on_toggle_pause=lambda: (
+            paused_state.__setitem__("toggles", paused_state["toggles"] + 1)
+            or paused_state.__setitem__("paused", not paused_state["paused"])
+            or paused_state["paused"]
+        ),
+        on_close=lambda: close_calls.__setitem__("count", close_calls["count"] + 1),
+    )
+
+    host.set_viewport(236, 66, 1684, 974, visible=True)
+
+    # Minimiza -> abre PiP
+    events.clear()
+    main_form.WindowState = "Minimized"
+    host.notify_window_resized()
+    assert host.is_pip_active is True
+    assert len(created_pips) == 1
+    pip1 = created_pips[0]
+    assert panel in pip1.Controls.items
+    assert panel not in main_form.Controls.items
+
+    # Clica em "—" (Ocultar para segundo plano)
+    events.clear()
+    seq_before = host.pip_closed_seq
+    assert host.trigger_pip_hide() is True
+    assert host.is_pip_active is False
+    assert pip1.IsDisposed is True
+    assert panel in main_form.Controls.items
+    assert events.index("main.Controls.Add") < events.index("pip.Dispose")
+    assert main_form.WindowState == "Minimized"
+    assert "main.Activate" not in events
+    assert close_calls["count"] == 0
+    assert paused_state["paused"] is False
+    assert paused_state["toggles"] == 0
+    assert host.pip_closed_seq == seq_before
+    assert panel.Visible is True
+    assert host.is_visible is True
+    assert "panel.SendToBack" in events
+    assert "webview.BringToFront" in events
+
+    # Resize espurio ainda minimizado NAO reabre o PiP
+    host.notify_window_resized()
+    assert host.is_pip_active is False
+    assert len(created_pips) == 1
+
+    # Restaurar janela principal mantem o video visivel sem parar/recarregar
+    events.clear()
+    main_form.WindowState = "Maximized"
+    host.notify_window_resized()
+    assert host.is_pip_active is False
+    assert panel in main_form.Controls.items
+    assert panel.Visible is True
+    assert close_calls["count"] == 0
+    assert paused_state["paused"] is False
+
+    # Minimizar novamente volta a abrir o PiP normalmente
+    main_form.WindowState = "Minimized"
+    host.notify_window_resized()
+    assert host.is_pip_active is True
+    assert len(created_pips) == 2
+
+    # Contrato estrutural dos 4 botoes na barra PiP: Play/Pause, Ocultar (—), Expandir, Fechar (X)
+    win32_src = (PROJECT_ROOT / "app" / "desktop" / "win32_host.py").read_text(encoding="utf-8")
+    assert 'btn_rects = {"play": play_rect, "hide": hide_rect, "expand": expand_rect, "close": close_rect}' in win32_src
+    assert 'if hit == "hide":' in win32_src
+    assert "self.trigger_pip_hide()" in win32_src
+    assert 'elif key == "hide":' in win32_src
+
+    # Integracao com ApiBridge: trigger_pip_hide NAO chama stop_playback, trigger_pip_close chama
+    bridge_events: list[str] = []
+    bridge_host = NativeMpvHost()
+    bridge_main = _FakeMainForm(bridge_events)
+    bridge_panel = _FakeControl("panel", bridge_events)
+    bridge_host._native_form = bridge_main
+    bridge_host._panel = bridge_panel
+    bridge_host._pip_form_factory = lambda x, y, w, h: _FakePipForm(x, y, w, h, bridge_events)
+    db, bridge = _make_bridge(tmp_path, bridge_host)
+    stop_calls = {"count": 0}
+    orig_stop = bridge.stop_playback
+
+    def _spy_stop() -> dict[str, object]:
+        stop_calls["count"] += 1
+        return orig_stop()
+
+    bridge.stop_playback = _spy_stop  # type: ignore[method-assign]
+    try:
+        bridge._current_item = SimpleNamespace(title="Serie Teste", source_id=0)  # type: ignore[assignment]
+        bridge_host._visible = True
+        assert bridge_host.enter_pip() is True
+        assert bridge_host.trigger_pip_hide() is True
+        assert stop_calls["count"] == 0
+        assert bridge_host.is_visible is True
+
+        assert bridge_host.enter_pip() is True
+        assert bridge_host.trigger_pip_close() is True
+        assert stop_calls["count"] == 1
+    finally:
+        bridge.shutdown()
+        db.close()
+
+
 def test_api_bridge_pip_setting_persistence_and_factory_reset(tmp_path: Path) -> None:
     events: list[str] = []
     host = NativeMpvHost()

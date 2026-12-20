@@ -7,6 +7,7 @@
   const POPUP_TOGGLE_GUARD_MS = 450;
   const LIVE_SNAP_TOLERANCE_SECS = 1.5;
   const SEEK_STEP_SECS = 10;
+  const VOLUME_STEP = 5;
   const NEXT_EPISODE_COUNTDOWN_SECS = 5;
   const ASPECT_OPTIONS = [
     { value: "auto", label: "Automático" },
@@ -27,6 +28,7 @@
     isPaused: false,
     isPlaying: false,
     isMuted: false,
+    volume: 80,
     isFullscreen: false,
     position: 0,
     duration: 0,
@@ -1090,6 +1092,24 @@
     }
   }
 
+  function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || "").toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
+      return true;
+    }
+    if (Boolean(el.isContentEditable)) {
+      return true;
+    }
+    if (typeof el.getAttribute === "function") {
+      const ce = el.getAttribute("contenteditable");
+      if (ce === "" || String(ce).toLowerCase() === "true") {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function setVolumeSliderVisual(vol) {
     if (!els.volumeSlider) return;
     const pct = Math.max(0, Math.min(100, Number(vol) || 0));
@@ -1097,6 +1117,38 @@
       els.volumeSlider.style.setProperty("--vol-pct", `${pct}%`);
     } else if (els.volumeSlider.style) {
       els.volumeSlider.style["--vol-pct"] = `${pct}%`;
+    }
+  }
+
+  async function adjustVolume(delta) {
+    if (!state.active) return;
+    const step = Number(delta);
+    if (!Number.isFinite(step) || step === 0) return;
+    const sliderVal = els.volumeSlider ? Number(els.volumeSlider.value) : NaN;
+    const baseVol = Number.isFinite(state.volume)
+      ? state.volume
+      : (Number.isFinite(sliderVal) ? sliderVal : 80);
+    const nextVol = Math.max(0, Math.min(100, Math.round(baseVol + step)));
+    state.volume = nextVol;
+    if (els.volumeSlider) {
+      els.volumeSlider.value = String(nextVol);
+    }
+    setVolumeSliderVisual(state.isMuted ? 0 : nextVol);
+    showControls();
+    if (window.MirmidownApi && typeof window.MirmidownApi.set_volume === "function") {
+      try {
+        const res = await window.MirmidownApi.set_volume(nextVol);
+        if (res && typeof res.volume === "number" && Number.isFinite(res.volume)) {
+          const synced = Math.max(0, Math.min(100, Math.round(res.volume)));
+          state.volume = synced;
+          if (els.volumeSlider) {
+            els.volumeSlider.value = String(synced);
+          }
+          setVolumeSliderVisual(state.isMuted ? 0 : synced);
+        }
+      } catch (_err) {
+        // polling reconciliara o volume real
+      }
     }
   }
 
@@ -1444,7 +1496,10 @@
       renderMuteButton(state.isMuted);
       if (document.activeElement !== els.volumeSlider && typeof st.volume === "number") {
         const volVal = Math.max(0, Math.min(100, Math.round(st.volume)));
-        els.volumeSlider.value = String(volVal);
+        state.volume = volVal;
+        if (els.volumeSlider) {
+          els.volumeSlider.value = String(volVal);
+        }
         setVolumeSliderVisual(state.isMuted ? 0 : volVal);
       }
 
@@ -1806,9 +1861,14 @@
     });
 
     if (els.volumeSlider) {
-      setVolumeSliderVisual(els.volumeSlider.value);
+      const initVol = Number(els.volumeSlider.value);
+      if (Number.isFinite(initVol)) {
+        state.volume = Math.max(0, Math.min(100, Math.round(initVol)));
+      }
+      setVolumeSliderVisual(state.volume);
       els.volumeSlider.addEventListener("input", () => {
-        const vol = Number(els.volumeSlider.value);
+        const vol = Math.max(0, Math.min(100, Math.round(Number(els.volumeSlider.value) || 0)));
+        state.volume = vol;
         setVolumeSliderVisual(vol);
         window.MirmidownApi.set_volume(vol).catch(() => {});
         showControls();
@@ -1995,23 +2055,26 @@
       }
     });
 
-    // Atalhos de teclado durante a reproducao
+    // Atalhos de teclado unificados durante a reproducao
     window.addEventListener("keydown", async (e) => {
       if (!state.active || state.miniMode) return;
-      const target = e.target;
-      if (
-        target &&
-        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
-      ) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) {
         return;
       }
-      if (e.code === "Space") {
+      if (e.code === "Space" || e.key === " " || e.key === "Spacebar") {
         e.preventDefault();
         await togglePlayPauseOptimistic();
-      } else if (e.key === "ArrowLeft") {
+      } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+        e.preventDefault();
+        await adjustVolume(VOLUME_STEP);
+      } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        await adjustVolume(-VOLUME_STEP);
+      } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
         e.preventDefault();
         await performRelativeSeek(-SEEK_STEP_SECS);
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
         e.preventDefault();
         await performRelativeSeek(SEEK_STEP_SECS);
       } else if (e.key === "f" || e.key === "F") {
@@ -2020,7 +2083,12 @@
         if (res && res.ok) updateFullscreenUI(res.fullscreen);
       } else if (e.key === "m" || e.key === "M") {
         e.preventDefault();
-        await window.MirmidownApi.toggle_mute();
+        const res = await window.MirmidownApi.toggle_mute();
+        if (res && res.ok && typeof res.muted === "boolean") {
+          state.isMuted = res.muted;
+          renderMuteButton(state.isMuted);
+          setVolumeSliderVisual(state.isMuted ? 0 : state.volume);
+        }
         showControls();
       } else if (e.key === "Escape") {
         e.preventDefault();

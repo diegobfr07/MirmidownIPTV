@@ -475,6 +475,7 @@ class NativeMpvHost:
         self._pip_is_live: bool = False
         self._pip_is_paused: bool = False
         self._pip_closed_seq: int = 0
+        self._pip_dismissed_while_minimized: bool = False
         self._pre_minimize_window_state: str = "Normal"
         self._pre_pip_mini_mode: bool = False
         self._pre_pip_bounds: tuple[int, int, int, int] = (0, 0, 1, 1)
@@ -619,8 +620,9 @@ class NativeMpvHost:
         btn_top = (PIP_BAR_HEIGHT - btn_size) // 2
         close_rect = (int(w) - right_pad - btn_size, btn_top, btn_size, btn_size)
         expand_rect = (close_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
-        play_rect = (expand_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
-        btn_rects = {"play": play_rect, "expand": expand_rect, "close": close_rect}
+        hide_rect = (expand_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
+        play_rect = (hide_rect[0] - btn_gap - btn_size, btn_top, btn_size, btn_size)
+        btn_rects = {"play": play_rect, "hide": hide_rect, "expand": expand_rect, "close": close_rect}
         hover_box: dict[str, str | None] = {"key": None}
 
         def _hit_btn(px: int, py: int) -> str | None:
@@ -710,6 +712,9 @@ class NativeMpvHost:
                         else:
                             g.FillRectangle(brush, cx - 4, cy - 5, 3, 10)
                             g.FillRectangle(brush, cx + 1, cy - 5, 3, 10)
+                    elif key == "hide":
+                        # Traco discreto (—) para ocultar o PiP mantendo audio/stream em segundo plano
+                        g.DrawLine(pen, cx - 5, cy + 1, cx + 5, cy + 1)
                     elif key == "expand":
                         # Setas diagonais para expandir de volta ao app
                         g.DrawLine(pen, cx + 1, cy - 1, cx + 5, cy - 5)
@@ -744,6 +749,9 @@ class NativeMpvHost:
             if hit == "play":
                 self.trigger_pip_play_pause()
                 return
+            if hit == "hide":
+                self.trigger_pip_hide()
+                return
             if hit == "expand":
                 self.trigger_pip_expand()
                 return
@@ -768,6 +776,8 @@ class NativeMpvHost:
         def _on_form_closing(_s: Any, _e: Any) -> None:
             # Garante devolucao segura do Panel antes do Dispose caso fechado externamente
             if self._pip_active:
+                with self._lock:
+                    self._pip_dismissed_while_minimized = True
                 self._exit_pip_unlocked(restore_main_window=False, stop_playback=False)
 
         bar.Paint += _on_paint
@@ -833,6 +843,7 @@ class NativeMpvHost:
                 self._pip_form = pip_form
                 self._pip_bar = pip_bar
                 self._pip_active = True
+                self._pip_dismissed_while_minimized = False
                 self._last_applied = None
 
             pip_form.Show()
@@ -996,10 +1007,20 @@ class NativeMpvHost:
         self.update_pip_metadata(is_paused=bool(paused))
         return bool(paused)
 
+    def trigger_pip_hide(self) -> bool:
+        """Oculta a janela PiP devolvendo o Panel ao Form principal minimizado sem pausar nem parar a reproducao."""
+        with self._lock:
+            self._pip_dismissed_while_minimized = True
+        return self.exit_pip(restore_main_window=False, stop_playback=False)
+
     def trigger_pip_expand(self) -> bool:
+        with self._lock:
+            self._pip_dismissed_while_minimized = False
         return self.exit_pip(restore_main_window=True, stop_playback=False)
 
     def trigger_pip_close(self) -> bool:
+        with self._lock:
+            self._pip_dismissed_while_minimized = True
         return self.exit_pip(restore_main_window=False, stop_playback=True)
 
     @staticmethod
@@ -1249,10 +1270,12 @@ class NativeMpvHost:
             if cur_ws == "Minimized":
                 if prev_ws in ("Normal", "Maximized"):
                     self._pre_minimize_window_state = prev_ws
+                    self._pip_dismissed_while_minimized = False
                 self._last_window_state = cur_ws
-                if not self._pip_active and self._pip_enabled:
+                if not self._pip_active and self._pip_enabled and not self._pip_dismissed_while_minimized:
                     self._enter_pip_unlocked(form, panel)
                 return
+            self._pip_dismissed_while_minimized = False
             if cur_ws and cur_ws != "Minimized" and self._pip_active:
                 self._last_window_state = cur_ws
                 self._exit_pip_unlocked(restore_main_window=False, stop_playback=False)
