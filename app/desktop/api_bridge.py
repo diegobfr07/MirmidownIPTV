@@ -714,6 +714,7 @@ class ApiBridge:
             "sync_state": self.get_sync_status(),
             "batch_state": self.get_batch_import_status(),
             "analysis_state": self.get_playlist_analysis_status(),
+            "auto_boost_on_startup": self._media_service.get_all_settings().get("auto_boost_on_startup", "0") == "1",
         }
 
     def _is_sync_or_batch_running(self) -> bool:
@@ -1795,6 +1796,7 @@ class ApiBridge:
             "timeshift_max_disk_mb": ts_disk_mb,
             "timeshift_max_minutes": ts_minutes,
             "downloads_dir": str(self._download_service.get_downloads_dir()),
+            "auto_boost_on_startup": s.get("auto_boost_on_startup", "0") == "1",
             "mpv_version": self._engine.mpv_version if self._engine else "indisponivel",
             "db_path": str(self._paths.db_path),
         }
@@ -1829,6 +1831,12 @@ class ApiBridge:
         self._media_service.set_setting("timeshift_enabled", "1" if ts_enabled else "0")
         self._media_service.set_setting("timeshift_max_disk_mb", str(ts_disk_mb))
         self._media_service.set_setting("timeshift_max_minutes", str(ts_minutes))
+
+        if "auto_boost_on_startup" in prefs:
+            self._media_service.set_setting(
+                "auto_boost_on_startup",
+                "1" if bool(prefs.get("auto_boost_on_startup")) else "0",
+            )
 
         if prefs.get("downloads_dir"):
             self._download_service.set_downloads_dir(str(prefs["downloads_dir"]))
@@ -1919,6 +1927,7 @@ class ApiBridge:
             "timeshift_enabled": True,
             "timeshift_max_disk_mb": DEFAULT_TIMESHIFT_MAX_DISK_MB,
             "timeshift_max_minutes": 120,
+            "auto_boost_on_startup": False,
             "downloads_dir": str(default_dl_dir),
         })
         self._media_service.set_setting("volume", "80")

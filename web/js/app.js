@@ -66,6 +66,7 @@
     telemetryPollTimer: null,
     telemetryActive: false,
     telemetryData: null,
+    startupAutoBoostRan: false,
     currentDetailContext: null,
     playerReturnContext: null,
   };
@@ -198,6 +199,22 @@
   /* =========================================================
      PRE-CARREGAMENTO PESADO NA TELA DE ABERTURA (#boot-splash)
      ========================================================= */
+  function scheduleStartupAutoBoost(boot) {
+    if (!boot || !boot.auto_boost_on_startup || appState.startupAutoBoostRan) return;
+    if (!window.MirmidownApi || typeof window.MirmidownApi.booster_activate !== "function") return;
+    appState.startupAutoBoostRan = true;
+    setTimeout(async () => {
+      try {
+        const res = await window.MirmidownApi.booster_activate(false);
+        if (res && res.ok) {
+          appState.boosterLastResult = res;
+        }
+      } catch (_err) {
+        // execucao silenciosa em background
+      }
+    }, 120);
+  }
+
   async function runStartupWithSplash() {
     const overlay = document.getElementById("boot-splash");
     const statusEl = document.getElementById("splash-status-text");
@@ -245,6 +262,7 @@
         if (!boot.sources || boot.sources.length === 0) {
           await navigate("lists");
         }
+        scheduleStartupAutoBoost(boot);
         return;
       }
 
@@ -285,6 +303,7 @@
       }
 
       setSplash(100, "Pronto!", "Interface liberada com catálogo e miniaturas aquecidos.");
+      scheduleStartupAutoBoost(boot);
     } catch (err) {
       showToast(`Aviso na inicialização: ${err?.message || err}`, "error");
     }
@@ -4031,7 +4050,7 @@
           <div class="booster-actions-row">
             <button type="button" class="btn btn-primary booster-cta-btn" id="btn-booster-activate">
               <span class="btn-ico">${ico("rocket")}</span>
-              <span>Ativar Booster</span>
+              <span>Booster</span>
             </button>
             <span class="booster-safe-note">Windows, antivírus, WebView2 e o próprio player permanecem protegidos.</span>
           </div>
@@ -4314,7 +4333,7 @@
       } finally {
         appState.boosterBusy = false;
         if (btn) btn.disabled = false;
-        if (labelSpan) labelSpan.textContent = "Ativar Booster";
+        if (labelSpan) labelSpan.textContent = "Booster";
       }
     });
 
@@ -4511,6 +4530,19 @@
               <span class="btn-ico">${ico("folder")}</span><span>Escolher</span>
             </button>
           </div>
+        </div>
+
+        <div class="settings-toggle-block" id="pref-auto-boost-row">
+          <label class="booster-toggle-row" for="pref-auto-boost">
+            <div class="booster-toggle-copy">
+              <span class="booster-toggle-title">Boost automático ao iniciar</span>
+              <span class="booster-toggle-desc">Executa a otimização de RAM, prioridade do player e encerramento de bloatwares automaticamente ao abrir o app (sem encerrar VPNs nem limpar miniaturas).</span>
+            </div>
+            <span class="booster-switch">
+              <input type="checkbox" id="pref-auto-boost" ${settings.auto_boost_on_startup ? "checked" : ""} />
+              <span class="booster-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
         </div>
 
         <div class="inline-row" style="justify-content:space-between;flex-wrap:wrap;">
@@ -4746,10 +4778,10 @@
       });
     });
 
-    view.querySelector("#pref-save-btn")?.addEventListener("click", async () => {
+    const buildSettingsPayload = () => {
       const tsMinutes = normalizeTimeshiftMinutesClient(tsSliderEl ? tsSliderEl.value : 120);
       const tsDiskMb = timeshiftMinutesToDiskMbClient(tsMinutes);
-      const payload = {
+      return {
         hwdec: view.querySelector("#pref-hwdec").value,
         default_aspect_ratio: view.querySelector("#pref-aspect").value,
         reconnect_max_attempts: Math.max(0, Math.min(10, Number(view.querySelector("#pref-reconnect").value) || 0)),
@@ -4758,8 +4790,24 @@
         timeshift_max_minutes: tsMinutes,
         timeshift_max_disk_mb: tsDiskMb,
         downloads_dir: view.querySelector("#pref-dl-dir").value,
+        auto_boost_on_startup: Boolean(view.querySelector("#pref-auto-boost")?.checked),
       };
-      const res = await window.MirmidownApi.save_settings(payload);
+    };
+
+    view.querySelector("#pref-auto-boost")?.addEventListener("change", async () => {
+      const res = await window.MirmidownApi.save_settings(buildSettingsPayload());
+      if (res && res.ok) {
+        showToast(
+          res.settings?.auto_boost_on_startup
+            ? "Boost automático ao iniciar ativado."
+            : "Boost automático ao iniciar desativado.",
+          "success"
+        );
+      }
+    });
+
+    view.querySelector("#pref-save-btn")?.addEventListener("click", async () => {
+      const res = await window.MirmidownApi.save_settings(buildSettingsPayload());
       if (res && res.ok) {
         showToast("Preferências salvas e aplicadas ao libmpv.", "success");
       }

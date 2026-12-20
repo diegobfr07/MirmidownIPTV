@@ -394,9 +394,12 @@ def test_booster_tab_and_interactions_in_edge() -> None:
           await new Promise((r) => setTimeout(r, 100));
           const vpnRowsCount = document.querySelectorAll("#booster-proc-list .booster-proc-row").length;
 
-          // Ativar Booster
-          document.getElementById("btn-booster-activate").click();
+          // Botao principal renomeado para apenas "Booster"
+          const activateBtn = document.getElementById("btn-booster-activate");
+          const activateBtnText = activateBtn.textContent.trim();
+          activateBtn.click();
           await new Promise((r) => setTimeout(r, 120));
+          const activateBtnTextAfter = activateBtn.textContent.trim();
           const resultText = document.getElementById("booster-result-banner").textContent.trim();
 
           // Aplicar Cloudflare (UAC cancelado)
@@ -423,6 +426,8 @@ def test_booster_tab_and_interactions_in_edge() -> None:
             cfFastVisible,
             cfLatText,
             gLatText,
+            activateBtnText,
+            activateBtnTextAfter,
             resultText,
             dnsCancelMsg,
             dnsGoogleMsg,
@@ -480,6 +485,8 @@ def test_booster_tab_and_interactions_in_edge() -> None:
         assert data["cfFastVisible"] is True
         assert data["cfLatText"] == "11 ms"
         assert data["gLatText"] == "24 ms"
+        assert data["activateBtnText"] == "Booster"
+        assert data["activateBtnTextAfter"] == "Booster"
         assert "420 MB liberado(s)" in data["resultText"]
         assert "2 processo(s) encerrado(s)" in data["resultText"]
         assert "miniatura" not in data["resultText"].lower()
@@ -489,5 +496,205 @@ def test_booster_tab_and_interactions_in_edge() -> None:
         assert data["calls"]["globalSearches"] == ["globo"]
         assert True in data["calls"]["activates"]
         assert data["calls"]["dnsApplies"] == ["cloudflare", "google"]
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_auto_boost_on_startup_persistence_and_factory_reset(tmp_path: Path) -> None:
+    db_path = tmp_path / "autoboost.db"
+    db = Database(db_path)
+    db.initialize()
+    srepo = SourceRepository(db)
+    mrepo = MediaRepository(db)
+    lrepo = LibraryRepository(db)
+    sm = SourceManager(srepo, mrepo, MemoryCredentialStore())
+    ms = MediaService(mrepo, lrepo)
+    ds = DownloadService(db, lrepo)
+    ic = ImageCache(tmp_path / "img_cache")
+    root = Path(__file__).resolve().parents[1]
+    paths = AppPaths(
+        project_root=root,
+        data_dir=tmp_path,
+        db_path=db_path,
+        log_dir=tmp_path / "logs",
+        image_cache_dir=tmp_path / "img_cache",
+        timeshift_cache_dir=tmp_path / "ts_cache",
+        default_downloads_dir=tmp_path / "downloads",
+        assets_dir=root / "assets",
+        mpv_dll_dir=root / "libs" / "mpv",
+    )
+    bridge = ApiBridge(
+        paths=paths,
+        source_manager=sm,
+        media_service=ms,
+        download_service=ds,
+        image_cache=ic,
+        headless_player=True,
+    )
+    try:
+        assert bridge.get_settings()["auto_boost_on_startup"] is False
+        assert bridge.get_bootstrap()["auto_boost_on_startup"] is False
+
+        bridge.save_settings({"auto_boost_on_startup": True})
+        assert bridge.get_settings()["auto_boost_on_startup"] is True
+        assert bridge.get_bootstrap()["auto_boost_on_startup"] is True
+
+        # Salvar outra preferencia sem enviar auto_boost_on_startup preserva o valor
+        bridge.save_settings({"hwdec": "d3d11va"})
+        assert bridge.get_settings()["auto_boost_on_startup"] is True
+
+        # Restauracao de fabrica volta auto_boost_on_startup para False
+        res = bridge.factory_reset()
+        assert res["ok"] is True
+        assert bridge.get_settings()["auto_boost_on_startup"] is False
+        assert bridge.get_bootstrap()["auto_boost_on_startup"] is False
+    finally:
+        bridge.shutdown()
+        db.close()
+
+
+def test_auto_boost_on_startup_trigger_and_settings_toggle_in_edge() -> None:
+    edge_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    edge_bin = next((p for p in edge_candidates if p.exists()), None)
+    assert edge_bin is not None, "Microsoft Edge nao encontrado para validacao headless."
+
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    theme_css = (root / "web" / "styles" / "theme.css").read_text(encoding="utf-8")
+    components_css = (root / "web" / "styles" / "components.css").read_text(encoding="utf-8")
+    icons_js = (root / "web" / "js" / "icons.js").read_text(encoding="utf-8")
+    app_js = (root / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    inlined = re.sub(r'<link\s+rel="stylesheet"[^>]*>', "", html)
+    inlined = inlined.replace("</head>", f"<style>{theme_css}\n{components_css}</style></head>")
+    inlined = re.sub(r'<script\s+src="[^"]+"></script>', "", inlined)
+
+    mock_script = r"""
+    <script>
+      window.__autoBoostCalls = [];
+      window.__savedAutoBoost = [];
+      window.__autoBoostEnabled = true;
+      window.MirmidownPlayer = { init: () => {}, isActive: () => false, closePlayer: async () => {}, openItem: async () => {} };
+      window.MirmidownApi = {
+        consume_boot_bundle: async () => null,
+        get_preloaded_catalog_bundle: async () => null,
+        start_boot_preload: async () => ({ ok: true }),
+        get_boot_preload_status: async () => ({ done: true, skipped: true, progress: 100 }),
+        demote_thumbnails: async () => ({ ok: true }),
+        get_bootstrap: async () => ({
+          revision: 1,
+          sources: [],
+          active_source: null,
+          has_active_source: false,
+          downloads_active_count: 0,
+          sync_state: { running: false },
+          batch_state: { running: false },
+          auto_boost_on_startup: window.__autoBoostEnabled,
+        }),
+        get_download_status_map: async () => ({ active_count: 0, has_active: false, by_item_id: {}, by_url: {}, by_title: {} }),
+        get_download_settings: async () => ({ ok: true, max_concurrent: 0, speed_limit_mbs: 0 }),
+        list_sources: async () => [],
+        get_sync_status: async () => ({ running: false }),
+        get_batch_import_status: async () => ({ running: false }),
+        get_playlist_analysis_status: async () => ({ running: false }),
+        get_home_data: async () => ({ active_source: null, counts: { live: 0, movie: 0, series: 0 }, continue_watching: [], favorites: [], featured: null }),
+        get_settings: async () => ({
+          hwdec: "auto-safe",
+          default_aspect_ratio: "auto",
+          reconnect_max_attempts: 3,
+          cache_secs: 30,
+          timeshift_enabled: true,
+          timeshift_max_disk_mb: 8192,
+          timeshift_max_minutes: 120,
+          downloads_dir: "C:\\Videos",
+          auto_boost_on_startup: window.__autoBoostEnabled,
+          mpv_version: "0.42.0",
+          db_path: "C:\\temp\\test.db",
+        }),
+        save_settings: async (payload) => {
+          window.__autoBoostEnabled = Boolean(payload.auto_boost_on_startup);
+          window.__savedAutoBoost.push(Boolean(payload.auto_boost_on_startup));
+          return { ok: true, settings: { ...payload, auto_boost_on_startup: window.__autoBoostEnabled } };
+        },
+        booster_activate: async (includeVpns) => {
+          window.__autoBoostCalls.push(Boolean(includeVpns));
+          return { ok: true, freed_mb: 180, closed_count: 1, priority_boosted: true };
+        },
+      };
+    </script>
+    """
+
+    driver = r"""
+    <script>
+      window.addEventListener("load", async () => {
+        try {
+          // Aguarda boot + agendamento em background do auto-boost (120ms)
+          await new Promise((r) => setTimeout(r, 420));
+          const startupCalls = [...window.__autoBoostCalls];
+
+          await window.MirmidownApp.navigate("settings");
+          await new Promise((r) => setTimeout(r, 120));
+          const toggle = document.getElementById("pref-auto-boost");
+          const initialChecked = toggle.checked;
+          const rowText = document.getElementById("pref-auto-boost-row").textContent || "";
+
+          toggle.checked = false;
+          toggle.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 100));
+
+          const out = document.createElement("pre");
+          out.id = "AUTOBOOST_UI_RESULT";
+          out.textContent = JSON.stringify({
+            startupCalls,
+            initialChecked,
+            rowText,
+            savedAutoBoost: window.__savedAutoBoost,
+          });
+          document.body.appendChild(out);
+        } catch (err) {
+          const out = document.createElement("pre");
+          out.id = "AUTOBOOST_UI_ERROR";
+          out.textContent = String(err && err.stack ? err.stack : err);
+          document.body.appendChild(out);
+        }
+      });
+    </script>
+    """
+
+    inlined = inlined.replace("</body>", f"{mock_script}<script>{icons_js}</script><script>{app_js}</script>{driver}</body>")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mirmidown_autoboost_"))
+    try:
+        probe = tmp_dir / "autoboost.html"
+        probe.write_text(inlined, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                str(edge_bin),
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                f"--user-data-dir={tmp_dir / 'edge_p'}",
+                "--window-size=1360,820",
+                "--virtual-time-budget=5000",
+                "--dump-dom",
+                probe.as_uri(),
+            ],
+            capture_output=True,
+            timeout=30,
+        )
+        dom = proc.stdout.decode("utf-8", errors="replace")
+        err_m = re.search(r'<pre id="AUTOBOOST_UI_ERROR">(.*?)</pre>', dom, re.S)
+        assert not err_m, f"JS error: {err_m.group(1)}"
+        m = re.search(r'<pre id="AUTOBOOST_UI_RESULT">(.*?)</pre>', dom, re.S)
+        assert m, "AUTOBOOST_UI_RESULT not found"
+        data = json.loads(m.group(1))
+
+        assert data["startupCalls"] == [False]
+        assert data["initialChecked"] is True
+        assert "Boost automático ao iniciar" in data["rowText"]
+        assert "RAM" in data["rowText"]
+        assert data["savedAutoBoost"] == [False]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

@@ -4451,6 +4451,13 @@ input[type="number"]::-webkit-outer-spin-button {
   color: #FCA5A5;
 }
 
+.settings-toggle-block {
+  margin-bottom: 14px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
 .settings-thumbs-hint {
   margin: 10px 0 0;
   font-size: 12px;
