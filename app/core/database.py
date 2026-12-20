@@ -174,6 +174,23 @@ CREATE TABLE IF NOT EXISTS media_metadata_cache (
     source_origin TEXT,
     checked_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS source_telemetry_stats (
+    source_id INTEGER PRIMARY KEY,
+    total_duration_seconds REAL NOT NULL DEFAULT 0,
+    total_bytes_sent INTEGER NOT NULL DEFAULT 0,
+    total_bytes_received INTEGER NOT NULL DEFAULT 0,
+    ping_samples_count INTEGER NOT NULL DEFAULT 0,
+    ping_sum_ms REAL NOT NULL DEFAULT 0,
+    min_ping_ms REAL,
+    max_ping_ms REAL,
+    last_ping_ms REAL,
+    probes_total INTEGER NOT NULL DEFAULT 0,
+    probes_lost INTEGER NOT NULL DEFAULT 0,
+    last_jitter_ms REAL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
+);
 """
 
 

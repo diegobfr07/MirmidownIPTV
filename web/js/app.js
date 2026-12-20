@@ -982,8 +982,9 @@
     }
     if (appState.telemetryActive) {
       appState.telemetryActive = false;
-      if (window.MirmidownApi && typeof window.MirmidownApi.telemetry_stop === "function") {
-        window.MirmidownApi.telemetry_stop().catch(() => {});
+      // Mantem coleta continua no backend (apenas reduz frequencia para 5s em segundo plano)
+      if (window.MirmidownApi && typeof window.MirmidownApi.telemetry_set_panel_visible === "function") {
+        window.MirmidownApi.telemetry_set_panel_visible(false).catch(() => {});
       }
     }
   }
@@ -4030,6 +4031,7 @@
       <div class="page-header">
         <h2 class="page-title"><span class="page-title-accent"></span>Booster</h2>
         <button type="button" class="booster-ghost-btn ${isPerf ? "" : "hidden"}" id="btn-booster-scan">Reescanear</button>
+        <button type="button" class="booster-ghost-btn ${!isPerf ? "" : "hidden"}" id="btn-tel-reset-stats">Zerar estatísticas</button>
       </div>
 
       <div class="booster-subtabs" role="tablist" aria-label="Seções do Booster">
@@ -4266,6 +4268,7 @@
         view.querySelector("#booster-pane-perf")?.classList.toggle("hidden", !onPerf);
         view.querySelector("#booster-pane-telemetry")?.classList.toggle("hidden", onPerf);
         view.querySelector("#btn-booster-scan")?.classList.toggle("hidden", !onPerf);
+        view.querySelector("#btn-tel-reset-stats")?.classList.toggle("hidden", onPerf);
         if (onPerf) {
           stopTelemetryPolling();
         } else {
@@ -4275,6 +4278,17 @@
           }
         }
       });
+    });
+
+    view.querySelector("#btn-tel-reset-stats")?.addEventListener("click", async () => {
+      if (!window.MirmidownApi || typeof window.MirmidownApi.telemetry_reset !== "function") return;
+      try {
+        const snap = await window.MirmidownApi.telemetry_reset();
+        if (snap) applyTelemetrySnapshot(snap);
+        showToast("Estatísticas da conexão zeradas.", "info");
+      } catch (_err) {
+        showToast("Não foi possível zerar as estatísticas.", "error");
+      }
     });
 
     // Alternancia de abas internas da telemetria (Grafico de ping | Detalhes de Rota)

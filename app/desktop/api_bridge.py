@@ -171,6 +171,7 @@ class ApiBridge:
         image_cache: ImageCache,
         headless_player: bool = False,
         mpv_host: NativeMpvHost | None = None,
+        auto_start_telemetry: bool | None = None,
     ) -> None:
         self._paths = paths
         self._source_manager = source_manager
@@ -178,6 +179,9 @@ class ApiBridge:
         self._download_service = download_service
         self._image_cache = image_cache
         self._headless_player = headless_player
+        self._auto_start_telemetry = (
+            (not headless_player) if auto_start_telemetry is None else bool(auto_start_telemetry)
+        )
         self._mpv_host = mpv_host or NativeMpvHost()
         self._mpv_host.set_video_aspect_provider(self._get_active_video_aspect_ratio)
         self._window: Any = None
@@ -192,7 +196,7 @@ class ApiBridge:
             source_manager,
         )
         self._booster_service = BoosterService()
-        self._telemetry_service = NetworkTelemetryService()
+        self._telemetry_service = NetworkTelemetryService(db=media_service._library_repo._db)
         self._thumb_cache = ThumbCacheService(
             cache_dir=paths.data_dir / "thumbs_cache",
             media_repo=media_service._media_repo,
@@ -283,6 +287,12 @@ class ApiBridge:
 
         if headless_player:
             self._init_playback_engine(wid=None)
+
+        if self._auto_start_telemetry:
+            try:
+                self._sync_telemetry_for_active_source(panel_visible=False)
+            except Exception:
+                pass
 
     def trim_idle_caches(self) -> dict[str, int]:
         """Libera caches ociosos em RAM sob pressao de memoria sem interromper reproducao ativa."""
@@ -839,6 +849,7 @@ class ApiBridge:
             return {"ok": False, "message": "Fonte não encontrada."}
         self._bump_revision()
         self.start_background_prewarm()
+        self._sync_telemetry_for_active_source()
         return {"ok": True, "source": _serialize_source(src), "revision": self._catalog_revision}
 
     def switch_next_valid_source(self) -> dict[str, Any]:
@@ -849,6 +860,7 @@ class ApiBridge:
         needs_sync = switched.item_count == 0 and switched.id is not None
         if not needs_sync:
             self.start_background_prewarm()
+        self._sync_telemetry_for_active_source()
         return {
             "ok": True,
             "source": _serialize_source(switched),
@@ -859,6 +871,7 @@ class ApiBridge:
     def create_source(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             stype = SourceType(str(payload.get("source_type", "m3u_url")))
+            activate = bool(payload.get("activate", True))
             created = self._source_manager.create_source(
                 name=str(payload.get("name", "")).strip() or "Nova Fonte",
                 source_type=stype,
@@ -866,9 +879,11 @@ class ApiBridge:
                 username=str(payload.get("username") or "").strip() or None,
                 password=str(payload.get("password") or "") or None,
                 epg_url=str(payload.get("epg_url") or "").strip() or None,
-                activate=bool(payload.get("activate", True)),
+                activate=activate,
             )
             self._bump_revision()
+            if activate:
+                self._sync_telemetry_for_active_source()
             return {"ok": True, "source": _serialize_source(created), "revision": self._catalog_revision}
         except ValueError as exc:
             return {"ok": False, "message": str(exc)}
@@ -900,13 +915,17 @@ class ApiBridge:
 
     def delete_sources(self, source_ids: list[int]) -> dict[str, Any]:
         ids = [int(i) for i in (source_ids or [])]
+        if ids:
+            self._telemetry_service.delete_source_stats(ids)
         removed = self._source_manager.delete_sources(ids)
         self._bump_revision()
+        self._sync_telemetry_for_active_source()
         return {"ok": True, "removed": removed, "revision": self._catalog_revision}
 
     def clean_error_sources(self) -> dict[str, Any]:
         removed = self._source_manager.delete_error_or_inactive_sources()
         self._bump_revision()
+        self._sync_telemetry_for_active_source()
         return {"ok": True, "removed": removed, "revision": self._catalog_revision}
 
     def _is_player_idle_for_source_promotion(self) -> bool:
@@ -977,6 +996,8 @@ class ApiBridge:
                         except Exception:
                             pass
                     self.start_background_prewarm()
+                    if not self._cleaned_up:
+                        self._sync_telemetry_for_active_source()
                 with self._lock:
                     self._sync_state = {
                         "running": False,
@@ -1898,7 +1919,7 @@ class ApiBridge:
         # 2. Cancela triagem em lote, pausa analisador e para telemetria em segundo plano
         self._batch_cancel_event.set()
         try:
-            self._telemetry_service.stop()
+            self._telemetry_service.stop(flush=False)
         except Exception:
             pass
         try:
@@ -1936,6 +1957,7 @@ class ApiBridge:
                 "epg_programs",
                 "media_items",
                 "sources",
+                "source_telemetry_stats",
                 "downloads",
                 "media_metadata_cache",
                 "app_settings",
@@ -2566,20 +2588,52 @@ class ApiBridge:
         return self._booster_service.apply_dns(str(preset_id or ""))
 
     # ------------------------------------------------------------------
-    # Telemetria de Conexao IPTV (sob demanda na aba Booster)
+    # Telemetria de Conexao IPTV (continua em segundo plano + persistida por fonte)
     # ------------------------------------------------------------------
+    def _sync_telemetry_for_active_source(
+        self,
+        *,
+        panel_visible: bool | None = None,
+        force_start: bool = False,
+    ) -> dict[str, Any] | None:
+        if self._cleaned_up:
+            return None
+        src = self._source_manager.get_active_source()
+        if src is not None and src.id is not None:
+            if not (force_start or self._auto_start_telemetry or self._telemetry_service.is_running):
+                return None
+            return self._telemetry_service.start(
+                src.url_or_path,
+                src.name,
+                source_id=int(src.id),
+                panel_visible=panel_visible,
+            )
+        if self._telemetry_service.is_running:
+            self._telemetry_service.stop(flush=True)
+        return None
+
     def telemetry_start(self) -> dict[str, Any]:
         src = self._source_manager.get_active_source()
-        return self._telemetry_service.start(
-            src.url_or_path if src is not None else None,
-            src.name if src is not None else "",
-        )
+        if src is not None and src.id is not None:
+            return self._telemetry_service.start(
+                src.url_or_path,
+                src.name,
+                source_id=int(src.id),
+                panel_visible=True,
+            )
+        return self._telemetry_service.start(None, "", source_id=None, panel_visible=True)
+
+    def telemetry_set_panel_visible(self, visible: bool) -> dict[str, Any]:
+        return self._telemetry_service.set_panel_visible(bool(visible))
 
     def telemetry_stop(self) -> dict[str, Any]:
-        return self._telemetry_service.stop()
+        return self._telemetry_service.stop(flush=True)
 
     def telemetry_snapshot(self, window_secs: int = 60) -> dict[str, Any]:
         return self._telemetry_service.get_snapshot(window_secs=int(window_secs or 60))
+
+    def telemetry_reset(self) -> dict[str, Any]:
+        return self._telemetry_service.reset_stats()
 
     def telemetry_trace_route(self, force: bool = False) -> dict[str, Any]:
         src = self._source_manager.get_active_source()
@@ -2614,7 +2668,7 @@ class ApiBridge:
             self._persist_thread.join(timeout=2.0)
 
         self._ram_watchdog.stop()
-        self._telemetry_service.stop()
+        self._telemetry_service.stop(flush=True)
         self._mpv_host.set_mini_player(False)
         self._mpv_host.hide()
         self._playlist_analyzer.shutdown()

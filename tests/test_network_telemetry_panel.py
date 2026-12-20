@@ -188,16 +188,185 @@ def test_telemetry_service_lifecycle_and_api_bridge_mocked(tmp_path: Path) -> No
         )
         bridge._telemetry_service.start = MagicMock(return_value={"ok": True, "running": True})  # type: ignore[method-assign]
         bridge._telemetry_service.stop = MagicMock(return_value={"ok": True, "running": False})  # type: ignore[method-assign]
+        bridge._telemetry_service.set_panel_visible = MagicMock(return_value={"ok": True, "panel_visible": False})  # type: ignore[method-assign]
+        bridge._telemetry_service.reset_stats = MagicMock(return_value={"ok": True, "running": True})  # type: ignore[method-assign]
         bridge._telemetry_service.get_snapshot = MagicMock(return_value={"ok": True, "window_secs": 300})  # type: ignore[method-assign]
         bridge._telemetry_service.trace_route = MagicMock(return_value={"ok": True, "running": True})  # type: ignore[method-assign]
 
         assert bridge.telemetry_start() == {"ok": True, "running": True}
+        assert bridge.telemetry_set_panel_visible(False) == {"ok": True, "panel_visible": False}
         assert bridge.telemetry_snapshot(300) == {"ok": True, "window_secs": 300}
         assert bridge.telemetry_trace_route(True) == {"ok": True, "running": True}
+        assert bridge.telemetry_reset() == {"ok": True, "running": True}
         assert bridge.telemetry_stop() == {"ok": True, "running": False}
     finally:
         bridge.shutdown()
         db.close()
+
+
+def test_telemetry_adaptive_interval_and_sqlite_persistence_per_source(tmp_path: Path) -> None:
+    db_path = tmp_path / "tel_persist.db"
+    root = Path(__file__).resolve().parents[1]
+
+    def _build_session(auto_start: bool) -> tuple[Database, SourceRepository, ApiBridge]:
+        db = Database(db_path)
+        db.initialize()
+        srepo = SourceRepository(db)
+        mrepo = MediaRepository(db)
+        lrepo = LibraryRepository(db)
+        sm = SourceManager(srepo, mrepo, MemoryCredentialStore())
+        ms = MediaService(mrepo, lrepo)
+        ds = DownloadService(db, lrepo)
+        ic = ImageCache(tmp_path / "img_cache")
+        paths = AppPaths(
+            project_root=root,
+            data_dir=tmp_path,
+            db_path=db_path,
+            log_dir=tmp_path / "logs",
+            image_cache_dir=tmp_path / "img_cache",
+            timeshift_cache_dir=tmp_path / "ts_cache",
+            default_downloads_dir=tmp_path / "downloads",
+            assets_dir=root / "assets",
+            mpv_dll_dir=root / "libs" / "mpv",
+        )
+        bridge = ApiBridge(
+            paths=paths,
+            source_manager=sm,
+            media_service=ms,
+            download_service=ds,
+            image_cache=ic,
+            headless_player=True,
+            auto_start_telemetry=auto_start,
+        )
+        return db, srepo, bridge
+
+    # Pre-cria duas fontes IPTV (A ativa, B inativa)
+    seed_db = Database(db_path)
+    seed_db.initialize()
+    seed_srepo = SourceRepository(seed_db)
+    src_a = seed_srepo.create(
+        SourceProfile(
+            id=None,
+            name="Lista A",
+            source_type=SourceType.M3U_URL,
+            url_or_path="http://srv-a.iptv.test:8080/list.m3u",
+            is_active=True,
+            last_status="ok",
+        )
+    )
+    src_b = seed_srepo.create(
+        SourceProfile(
+            id=None,
+            name="Lista B",
+            source_type=SourceType.M3U_URL,
+            url_or_path="http://srv-b.iptv.test:9090/list.m3u",
+            is_active=False,
+            last_status="ok",
+        )
+    )
+    id_a = int(src_a.id)
+    id_b = int(src_b.id)
+    seed_db.close()
+
+    # Sessao 1: inicia em background (5s), alterna visivel (1.5s) e acumula sem resetar
+    db1, _sr1, br1 = _build_session(auto_start=False)
+    try:
+        tel1 = br1._telemetry_service
+        tel1._active_interval = 1.5
+        tel1._background_interval = 5.0
+        tel1._resolve_ip = lambda h: "203.0.113.1" if "srv-a" in h else "203.0.113.2"  # type: ignore[method-assign]
+        pings1 = iter([20.0, 40.0, 30.0])
+        tel1._probe_tcp_ms = lambda ip, port, timeout=1.2: next(pings1, 30.0)  # type: ignore[method-assign]
+        io1 = iter([(1000, 200), (11000, 2200), (21000, 4200)])
+        tel1._read_nic_io_bytes = lambda: next(io1, (21000, 4200))  # type: ignore[method-assign]
+
+        snap_bg = br1._sync_telemetry_for_active_source(panel_visible=False, force_start=True)
+        assert snap_bg is not None
+        assert snap_bg["running"] is True
+        assert snap_bg["panel_visible"] is False
+        assert snap_bg["interval_secs"] == 5.0
+        time.sleep(0.12)
+        tel1._take_sample()
+
+        # Abrir painel reduz intervalo para 1.5s SEM zerar duracao/ping/bytes
+        snap_vis = br1.telemetry_start()
+        assert snap_vis["panel_visible"] is True
+        assert snap_vis["interval_secs"] == 1.5
+        assert snap_vis["general"]["source_id"] == id_a
+        assert snap_vis["traffic"]["recv_bytes"] >= 10000
+        assert snap_vis["ping"]["sample_count"] >= 2
+
+        # Sair do painel volta para 5.0s SEM parar nem zerar
+        vis_off = br1.telemetry_set_panel_visible(False)
+        assert vis_off["panel_visible"] is False
+        assert vis_off["interval_secs"] == 5.0
+        assert vis_off["running"] is True
+        snap_after_bg = br1.telemetry_snapshot(60)
+        assert snap_after_bg["traffic"]["recv_bytes"] >= 10000
+        assert snap_after_bg["ping"]["sample_count"] >= 2
+        dur_s1 = snap_after_bg["general"]["duration_secs"]
+        recv_s1 = snap_after_bg["traffic"]["recv_bytes"]
+        count_s1 = snap_after_bg["ping"]["sample_count"]
+    finally:
+        # shutdown() faz flush automatico no SQLite
+        br1.shutdown()
+        db1.close()
+
+    # Sessao 2: reabre banco -> carrega historico acumulado da Lista A e continua somando
+    db2, _sr2, br2 = _build_session(auto_start=False)
+    try:
+        tel2 = br2._telemetry_service
+        tel2._resolve_ip = lambda h: "203.0.113.1" if "srv-a" in h else "203.0.113.2"  # type: ignore[method-assign]
+        tel2._probe_tcp_ms = lambda ip, port, timeout=1.2: 50.0  # type: ignore[method-assign]
+        io2 = iter([(500, 100), (5500, 1100)])
+        tel2._read_nic_io_bytes = lambda: next(io2, (5500, 1100))  # type: ignore[method-assign]
+
+        snap_reloaded = br2.telemetry_start()
+        assert snap_reloaded["general"]["source_id"] == id_a
+        time.sleep(0.12)
+        snap_reloaded = br2.telemetry_snapshot(60)
+        assert snap_reloaded["general"]["duration_secs"] >= dur_s1
+        assert snap_reloaded["traffic"]["recv_bytes"] >= recv_s1
+        assert snap_reloaded["ping"]["sample_count"] >= count_s1 + 1
+
+        # Troca para Lista B -> salva A e inicia estatisticas independentes para B
+        br2.set_active_source(id_b)
+        time.sleep(0.12)
+        snap_b = br2.telemetry_snapshot(60)
+        assert snap_b["general"]["source_id"] == id_b
+        assert snap_b["ping"]["sample_count"] < count_s1 + 1
+
+        # Volta para Lista A -> restaura historico acumulado da Lista A
+        br2.set_active_source(id_a)
+        time.sleep(0.1)
+        snap_a_back = br2.telemetry_snapshot(60)
+        assert snap_a_back["general"]["source_id"] == id_a
+        assert snap_a_back["traffic"]["recv_bytes"] >= recv_s1
+        assert snap_a_back["ping"]["sample_count"] >= count_s1 + 1
+
+        # Zerar estatisticas limpa apenas a fonte ativa mantendo monitoramento ativo
+        snap_zero = br2.telemetry_reset()
+        assert snap_zero["running"] is True
+        assert snap_zero["traffic"]["recv_bytes"] == 0
+        assert snap_zero["ping"]["sample_count"] == 0
+        assert db2.query_one("SELECT 1 FROM source_telemetry_stats WHERE source_id = ?", (id_a,)) is None
+
+        # Excluir Lista B remove sua linha de telemetria
+        tel2.flush_to_db()
+        br2.set_active_source(id_b)
+        time.sleep(0.1)
+        tel2.flush_to_db()
+        assert db2.query_one("SELECT 1 FROM source_telemetry_stats WHERE source_id = ?", (id_b,)) is not None
+        br2.delete_sources([id_b])
+        assert db2.query_one("SELECT 1 FROM source_telemetry_stats WHERE source_id = ?", (id_b,)) is None
+
+        # factory_reset() para telemetria e limpa source_telemetry_stats
+        br2.factory_reset()
+        assert tel2.is_running is False
+        assert db2.query_one("SELECT COUNT(*) AS c FROM source_telemetry_stats")["c"] == 0
+    finally:
+        br2.shutdown()
+        db2.close()
 
 
 def test_network_telemetry_panel_ui_in_edge() -> None:
@@ -226,7 +395,7 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
 
     mock_script = r"""
     <script>
-      window.__telCalls = { start: 0, stop: 0, snapshots: [], traces: [] };
+      window.__telCalls = { start: 0, stop: 0, visible: [], reset: 0, snapshots: [], traces: [] };
       const buildSnap = (win) => ({
         ok: true,
         running: true,
@@ -287,6 +456,23 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
         booster_benchmark_dns: async () => ({ ok: true, latencies: { cloudflare: 12, google: 24 }, fastest_preset: "cloudflare" }),
         telemetry_start: async () => { window.__telCalls.start += 1; return buildSnap(60); },
         telemetry_stop: async () => { window.__telCalls.stop += 1; return { ok: true, running: false }; },
+        telemetry_set_panel_visible: async (vis) => { window.__telCalls.visible.push(Boolean(vis)); return { ok: true, panel_visible: Boolean(vis) }; },
+        telemetry_reset: async () => {
+          window.__telCalls.reset += 1;
+          const z = buildSnap(60);
+          z.general.duration_secs = 0;
+          z.general.duration_str = "00:00:00";
+          z.traffic.sent_bytes = 0;
+          z.traffic.recv_bytes = 0;
+          z.ping.last_ms = null;
+          z.ping.avg_ms = null;
+          z.ping.max_ms = null;
+          z.ping.min_ms = null;
+          z.ping.loss_pct = 0;
+          z.ping.jitter_ms = null;
+          z.points = [];
+          return z;
+        },
         telemetry_snapshot: async (win) => { window.__telCalls.snapshots.push(win); return buildSnap(win); },
         telemetry_trace_route: async (force) => {
           window.__telCalls.traces.push(Boolean(force));
@@ -328,7 +514,14 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
           await new Promise((r) => setTimeout(r, 120));
           const routeRows = document.querySelectorAll("#tel-route-tbody tr").length;
 
-          // Sai da aba Booster -> polling deve parar automaticamente (telemetry_stop)
+          // Clica em Zerar estatisticas
+          document.getElementById("btn-tel-reset-stats").click();
+          await new Promise((r) => setTimeout(r, 100));
+          const durationAfterReset = document.getElementById("tel-duration").textContent.trim();
+
+          // Alterna para Desempenho & DNS e depois sai para Home -> NUNCA deve chamar telemetry_stop
+          document.querySelector('[data-booster-tab="perf"]').click();
+          await new Promise((r) => setTimeout(r, 100));
           await window.MirmidownApp.navigate("home");
           await new Promise((r) => setTimeout(r, 100));
 
@@ -338,6 +531,7 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
             serverHost,
             serverIp,
             duration,
+            durationAfterReset,
             protocol,
             pingLast,
             lossTxt,
@@ -388,6 +582,7 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
         assert data["serverHost"] == "iptv.example.com"
         assert data["serverIp"] == "203.0.113.10"
         assert data["duration"] == "00:01:15"
+        assert data["durationAfterReset"] == "00:00:00"
         assert data["protocol"] == "HTTP / 8080"
         assert data["pingLast"] == "24,5 ms"
         assert data["lossTxt"] == "12,5%"
@@ -396,8 +591,10 @@ def test_network_telemetry_panel_ui_in_edge() -> None:
         assert data["hasLossCircle"] is True
         assert data["routeRows"] == 2
         assert data["calls"]["start"] == 1
+        assert data["calls"]["reset"] == 1
         assert 300 in data["calls"]["snapshots"]
         assert len(data["calls"]["traces"]) >= 1
-        assert data["calls"]["stop"] == 1
+        assert data["calls"]["stop"] == 0
+        assert False in data["calls"]["visible"]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
