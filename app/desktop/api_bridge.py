@@ -948,6 +948,34 @@ class ApiBridge:
                 res = self._source_manager.activate_validate_and_sync(int(source_id))
                 self._bump_revision()
                 if res.ok:
+                    if int(res.item_count or 0) > 0 and not self._cleaned_up:
+                        try:
+                            sections = self._media_service.prewarm_all_sections(int(source_id))
+                            self._build_preloaded_bundle_for_source(int(source_id))
+                            priority_targets = self._media_service.collect_thumbnail_preload_targets(
+                                int(source_id),
+                                live_limit=18,
+                                movie_limit=18,
+                                series_limit=18,
+                                prewarmed=sections,
+                            )
+                            if priority_targets:
+                                with self._lock:
+                                    self._sync_state["message"] = "Pré-carregando miniaturas principais em cache..."
+
+                                def _on_sync_thumb_progress(done_cnt: int, total_cnt: int) -> None:
+                                    with self._lock:
+                                        self._sync_state["message"] = (
+                                            f"Pré-carregando miniaturas principais ({done_cnt}/{total_cnt})..."
+                                        )
+
+                                self._image_cache.preload_batch(
+                                    priority_targets,
+                                    timeout_secs=3.5,
+                                    on_progress=_on_sync_thumb_progress,
+                                )
+                        except Exception:
+                            pass
                     self.start_background_prewarm()
                 with self._lock:
                     self._sync_state = {

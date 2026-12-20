@@ -853,6 +853,7 @@
             state: "syncing",
             message: st.message || "Sincronizando catálogo...",
           };
+          updateActiveSourceSidebarBadge();
           updateSettingsSyncUI();
           return;
         }

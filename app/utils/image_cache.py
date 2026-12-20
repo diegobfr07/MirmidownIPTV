@@ -284,6 +284,17 @@ class ImageCache:
                     already_done += 1
                     continue
 
+            ssd = self._ssd_cache
+            if ssd is not None and hasattr(ssd, "get_cached_bytes"):
+                ssd_hit = ssd.get_cached_bytes(url)  # type: ignore[attr-defined]
+                if ssd_hit is not None:
+                    data, mime = ssd_hit
+                    with self._cond:
+                        self._disk_hits += 1
+                        self._put_memory_locked(url, data, mime)
+                    already_done += 1
+                    continue
+
             disk_path = self._disk_path(url)
             if disk_path.exists():
                 try:
@@ -354,6 +365,7 @@ class ImageCache:
             return 0
         now = time.monotonic()
         queued = 0
+        ssd = self._ssd_cache
         with self._cond:
             for raw in urls:
                 if len(self._low_queue) >= MAX_LOW_QUEUE_SIZE:
@@ -367,6 +379,8 @@ class ImageCache:
                 if clean in self._memory or clean in self._high_queue or clean in self._low_queue:
                     continue
                 if self._failed_until.get(clean, 0.0) > now:
+                    continue
+                if ssd is not None and hasattr(ssd, "find_cached_file") and ssd.find_cached_file(clean) is not None:  # type: ignore[attr-defined]
                     continue
                 if self._disk_path(clean).exists():
                     continue
@@ -413,11 +427,15 @@ class ImageCache:
     def _download_to_cache(self, url: str, *, put_memory: bool) -> None:
         ssd = self._ssd_cache
         if ssd is not None and hasattr(ssd, "fetch_and_cache"):
+            was_cached = hasattr(ssd, "find_cached_file") and ssd.find_cached_file(url) is not None  # type: ignore[attr-defined]
             ssd_res = ssd.fetch_and_cache(url)  # type: ignore[attr-defined]
             if ssd_res is not None:
                 data, mime = ssd_res
                 with self._cond:
-                    self._network_loads += 1
+                    if was_cached:
+                        self._disk_hits += 1
+                    else:
+                        self._network_loads += 1
                     if put_memory or len(self._memory) < self._max_memory_items:
                         self._put_memory_locked(url, data, mime)
                 return

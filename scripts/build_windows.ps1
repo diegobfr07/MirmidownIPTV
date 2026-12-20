@@ -41,5 +41,22 @@ if (-not (Test-Path $OldExe)) {
     throw "Executavel unico nao encontrado em $OldExe"
 }
 
+$PortableDir = Join-Path $ProjectRoot "dist\MirmidownIPTV_Portatil"
+if (Test-Path $PortableDir) {
+    Remove-Item -Recurse -Force $PortableDir
+}
+$PortableDataDir = Join-Path $PortableDir "Dados"
+New-Item -ItemType Directory -Path $PortableDataDir -Force | Out-Null
+
+$PortableExe = Join-Path $PortableDir "MirmidownIPTV.exe"
+Copy-Item -Path $OldExe -Destination $PortableExe -Force
+
+$DataEntries = @(Get-ChildItem -Path $PortableDataDir -Force)
+if ($DataEntries.Count -ne 0) {
+    throw "Pasta Dados do build portatil nao esta vazia! Abortando para evitar vazamento de dados pessoais."
+}
+
 $SizeMB = [Math]::Round((Get-Item $OldExe).Length / 1MB, 2)
+$PortableSizeMB = [Math]::Round((Get-ChildItem -Path $PortableDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB, 2)
 Write-Host "SUCESSO: $OldExe gerado ($SizeMB MB)" -ForegroundColor Green
+Write-Host "PASTA PORTATIL LIMPA: $PortableDir ($PortableSizeMB MB, Dados/ vazio)" -ForegroundColor Green
