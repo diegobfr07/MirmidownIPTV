@@ -215,15 +215,77 @@
       margin-bottom: 8px;
     }
 
-    pre {
-      margin-top: 10px;
-      padding: 14px;
+    .cmd-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .cmd-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px 8px 14px;
       border-radius: 10px;
       background: rgba(7, 5, 10, 0.86);
       border: 1px solid rgba(168, 85, 247, 0.2);
+    }
+
+    pre {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
       color: #e9d5ff;
+      white-space: pre;
       overflow-x: auto;
       font-size: 0.84rem;
+    }
+
+    pre code {
+      white-space: pre;
+      font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+    }
+
+    .btn-copy {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(168, 85, 247, 0.38);
+      background: rgba(124, 58, 237, 0.2);
+      color: #f3e8ff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-copy:hover {
+      background: rgba(124, 58, 237, 0.38);
+    }
+
+    .btn-copy.copied {
+      background: rgba(16, 185, 129, 0.24);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #d1fae5;
+    }
+
+    @media print {
+      body {
+        background: #07050a;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .hero,
+      .card,
+      .verify {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .btn-copy {
+        display: none;
+      }
     }
 
     footer {
@@ -299,8 +361,16 @@
     <section class="verify">
       <h2>Verificar integridade dos arquivos (PowerShell)</h2>
       <p class="meta-note">Compare o hash calculado localmente com o arquivo oficial <code>SHA256SUMS.txt</code>:</p>
-      <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe
-Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
+      <div class="cmd-list">
+        <div class="cmd-row">
+          <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe</code></pre>
+          <button type="button" class="btn-copy" data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe">Copiar</button>
+        </div>
+        <div class="cmd-row">
+          <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
+          <button type="button" class="btn-copy" data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip">Copiar</button>
+        </div>
+      </div>
     </section>
 
     <footer>
@@ -315,5 +385,47 @@ Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
       </p>
     </footer>
   </main>
+  <script>
+    (function () {
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      var buttons = document.querySelectorAll(".btn-copy");
+      buttons.forEach(function (btn) {
+        var timer = null;
+        btn.addEventListener("click", function () {
+          var cmd = btn.getAttribute("data-copy") || "";
+          if (!cmd) return;
+          copyText(cmd).then(function () {
+            btn.textContent = "Copiado!";
+            btn.classList.add("copied");
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(function () {
+              btn.textContent = "Copiar";
+              btn.classList.remove("copied");
+            }, 1800);
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
