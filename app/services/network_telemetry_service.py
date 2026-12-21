@@ -16,6 +16,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
 import logging
+import os
+from pathlib import Path
 import re
 import socket
 import subprocess
@@ -433,8 +435,9 @@ class NetworkTelemetryService:
     def _run_tracert_cmd(self, target_ip: str) -> str:
         if not IS_WINDOWS:
             return ""
+        tracert_exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tracert.exe")
         proc = subprocess.run(
-            ["tracert", "-d", "-h", "15", "-w", "500", target_ip],
+            [tracert_exe, "-d", "-h", "15", "-w", "500", target_ip],
             capture_output=True,
             text=True,
             encoding="cp850",

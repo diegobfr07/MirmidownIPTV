@@ -1,10 +1,15 @@
 .venv/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 __pycache__/
 *.py[cod]
 dist/
 build/
 libs/
+scratch/
 .superpowers/
+*.bundle
+output.txt
 *.log
 *.tmp

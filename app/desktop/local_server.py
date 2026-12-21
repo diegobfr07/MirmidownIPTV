@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import base64
 import logging
 import mimetypes
@@ -200,11 +201,9 @@ class LocalAssetServer:
 
     def stop(self) -> None:
         if self._server is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._server.shutdown()
                 self._server.server_close()
-            except Exception:
-                pass
             self._server = None
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=1.5)

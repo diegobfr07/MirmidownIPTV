@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -88,10 +89,8 @@ class MediaService:
                 )
         finally:
             if owns_conn and ro_conn is not None:
-                try:
+                with contextlib.suppress(Exception):
                     ro_conn.close()
-                except Exception:
-                    pass
 
         entry = SectionPrewarmData(
             source_id=source_id,
@@ -111,15 +110,11 @@ class MediaService:
             for mtype in (MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES):
                 results[mtype] = self.prewarm_section(source_id, mtype, conn=ro_conn)
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 ro_conn.close()
-            except Exception:
-                pass
         # Pre-aquece tambem os dados completos da aba Inicio em RAM
-        try:
+        with contextlib.suppress(Exception):
             self.get_home_data(source_id, use_cache=False)
-        except Exception:
-            pass
         return results
 
     def collect_thumbnail_preload_targets(
@@ -208,10 +203,8 @@ class MediaService:
                     _add(series.poster_url, (154, 226))
         finally:
             if ro_conn is not None:
-                try:
+                with contextlib.suppress(Exception):
                     ro_conn.close()
-                except Exception:
-                    pass
 
         return targets
 

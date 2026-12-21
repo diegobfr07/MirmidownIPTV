@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import sys
@@ -75,21 +76,17 @@ def enable_per_monitor_dpi_awareness() -> str:
     """Ativa Per-Monitor DPI Awareness V2 antes de inicializar WinForms/WebView2 para barra de titulo proporcional."""
     if sys.platform != "win32":
         return "non_windows"
-    try:
+    with contextlib.suppress(Exception):
         user32 = ctypes.windll.user32
         user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
         user32.SetProcessDpiAwarenessContext.restype = ctypes.c_bool
         if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)):
             return "per_monitor_v2"
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         shcore = ctypes.windll.shcore
         hr = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
         if hr in (0, -2147024891):  # S_OK ou E_ACCESSDENIED (ja configurado)
             return "per_monitor_v1"
-    except Exception:
-        pass
     try:
         ctypes.windll.user32.SetProcessDPIAware()
         return "system_aware"
@@ -348,7 +345,7 @@ def apply_popup_rounded_chrome(hwnd: int | None, menu: Any = None, *, radius: in
     if sys.platform != "win32" or not hwnd:
         return results
 
-    try:
+    with contextlib.suppress(Exception):
         dwmapi = ctypes.windll.dwmapi
         fn = dwmapi.DwmSetWindowAttribute
 
@@ -370,12 +367,10 @@ def apply_popup_rounded_chrome(hwnd: int | None, menu: Any = None, *, radius: in
         )
         results["corner_preference"] = _set_attr(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
         results["border_color"] = _set_attr(DWMWA_BORDER_COLOR, DWM_POPUP_BORDER_COLOR_BGR)
-    except Exception:
-        pass
 
     # Fallback de regiao arredondada gerenciada (12px) apenas se DWM Windows 11 nao estiver disponivel
     if not results["corner_preference"] and menu is not None:
-        try:
+        with contextlib.suppress(Exception):
             import System.Drawing as Drawing  # type: ignore[import-not-found]
 
             mw = max(4, int(menu.Width))
@@ -386,15 +381,11 @@ def apply_popup_rounded_chrome(hwnd: int | None, menu: Any = None, *, radius: in
                 old_rgn = getattr(menu, "Region", None)
                 menu.Region = new_rgn
                 if old_rgn is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         old_rgn.Dispose()
-                    except Exception:
-                        pass
                 results["region_fallback"] = True
             finally:
                 path.Dispose()
-        except Exception:
-            pass
     return results
 
 
@@ -421,7 +412,7 @@ def get_webview_hwnd(window: Any) -> int | None:
     """Extrai o HWND nativo de uma janela pywebview no Windows."""
     if sys.platform != "win32" or window is None:
         return None
-    try:
+    with contextlib.suppress(Exception):
         native = getattr(window, "native", None)
         if native is not None:
             handle = getattr(native, "Handle", None)
@@ -429,16 +420,12 @@ def get_webview_hwnd(window: Any) -> int | None:
                 val = int(handle.ToInt64())
                 if val:
                     return val
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         title = getattr(window, "title", "")
         if title:
             hwnd = ctypes.windll.user32.FindWindowW(None, str(title))
             if hwnd:
                 return int(hwnd)
-    except Exception:
-        pass
     return None
 
 
@@ -583,11 +570,9 @@ class NativeMpvHost:
             active = self._pip_active
         if active and bar is not None and not getattr(bar, "IsDisposed", False):
             def _invalidate() -> None:
-                try:
+                with contextlib.suppress(Exception):
                     if not getattr(bar, "IsDisposed", False):
                         bar.Invalidate()
-                except Exception:
-                    pass
 
             self._run_on_owner_thread(_invalidate)
 
@@ -760,14 +745,12 @@ class NativeMpvHost:
                 return
             # Arraste nativo da janela PiP pela barra superior
             if sys.platform == "win32":
-                try:
+                with contextlib.suppress(Exception):
                     handle = getattr(pip_form, "Handle", None)
                     if handle is not None:
                         user32 = ctypes.windll.user32
                         user32.ReleaseCapture()
                         user32.SendMessageW(ctypes.c_void_p(int(handle.ToInt64())), WM_NCLBUTTONDOWN, HTCAPTION, 0)
-                except Exception:
-                    pass
 
         def _on_dbl_click(_s: Any, e: Any) -> None:
             if _hit_btn(int(getattr(e, "X", -1)), int(getattr(e, "Y", -1))) is None:
@@ -807,7 +790,7 @@ class NativeMpvHost:
 
         meta_provider = self._pip_metadata_provider
         if meta_provider is not None:
-            try:
+            with contextlib.suppress(Exception):
                 meta = meta_provider() or {}
                 if meta.get("title"):
                     self._pip_title = str(meta["title"]).strip() or "Reproduzindo"
@@ -815,8 +798,6 @@ class NativeMpvHost:
                     self._pip_is_live = bool(meta["is_live"])
                 if "is_paused" in meta:
                     self._pip_is_paused = bool(meta["is_paused"])
-            except Exception:
-                pass
 
         work_area = self._get_form_work_area(form) or (0, 0, 1920, 1040)
         wl, wt, ww, wh = work_area
@@ -847,12 +828,10 @@ class NativeMpvHost:
                 self._last_applied = None
 
             pip_form.Show()
-            try:
+            with contextlib.suppress(Exception):
                 handle = getattr(pip_form, "Handle", None)
                 if handle is not None:
                     apply_popup_rounded_chrome(int(handle.ToInt64()), pip_form, radius=10)
-            except Exception:
-                pass
             return True
         except Exception as exc:
             logger.warning("Aviso ao ativar janela Picture-in-Picture (PiP): %s", exc)
@@ -860,11 +839,9 @@ class NativeMpvHost:
                 self._pip_active = False
                 self._pip_form = None
                 self._pip_bar = None
-            try:
+            with contextlib.suppress(Exception):
                 if hasattr(form, "Controls") and hasattr(form.Controls, "Add"):
                     form.Controls.Add(panel)
-            except Exception:
-                pass
             return False
 
     def _exit_pip_unlocked(self, *, restore_main_window: bool = False, stop_playback: bool = False) -> bool:
@@ -886,35 +863,27 @@ class NativeMpvHost:
 
         # Ordem critica: devolve Panel ao Form principal ANTES de fechar/descartar pip_form (preserva HWND libmpv)
         if pip_form is not None and panel is not None:
-            try:
+            with contextlib.suppress(Exception):
                 if hasattr(pip_form, "Controls") and hasattr(pip_form.Controls, "Remove"):
                     pip_form.Controls.Remove(panel)
-            except Exception:
-                pass
         if form is not None and panel is not None and not getattr(form, "IsDisposed", False) and not getattr(panel, "IsDisposed", False):
-            try:
+            with contextlib.suppress(Exception):
                 if hasattr(form, "Controls") and hasattr(form.Controls, "Add"):
                     form.Controls.Add(panel)
-            except Exception:
-                pass
 
         if pip_form is not None:
-            try:
+            with contextlib.suppress(Exception):
                 if not getattr(pip_form, "IsDisposed", False):
                     pip_form.Close()
                     pip_form.Dispose()
-            except Exception:
-                pass
 
         if stop_playback:
             if panel is not None and not getattr(panel, "IsDisposed", False):
-                try:
+                with contextlib.suppress(Exception):
                     self._apply_panel_region_unlocked(panel, 1, 1, 0, 0)
                     panel.Visible = False
                     if self._transparent_webview_mode:
                         self._ensure_transparent_overlay_unlocked(panel)
-                except Exception:
-                    pass
             with self._lock:
                 self._mini_player_mode = False
                 self._visible = False
@@ -1036,12 +1005,10 @@ class NativeMpvHost:
             bwv = getattr(browser, "webview", None)
             if bwv is not None and hasattr(bwv, "DefaultBackgroundColor"):
                 return bwv
-        try:
+        with contextlib.suppress(Exception):
             for ctrl in native_form.Controls:
                 if hasattr(ctrl, "DefaultBackgroundColor") and "WebView2" in type(ctrl).__name__:
                     return ctrl
-        except Exception:
-            pass
         return None
 
     @property
@@ -1094,10 +1061,8 @@ class NativeMpvHost:
     def _get_form_work_area(form: Any) -> tuple[int, int, int, int] | None:
         wa = getattr(form, "WorkingArea", None)
         if wa is not None:
-            try:
+            with contextlib.suppress(Exception):
                 return (int(wa.Left), int(wa.Top), int(wa.Width), int(wa.Height))
-            except Exception:
-                pass
         try:
             import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
 
@@ -1182,12 +1147,10 @@ class NativeMpvHost:
             if webview_ctrl is not None and not getattr(webview_ctrl, "IsDisposed", False):
                 self._webview = webview_ctrl
         if webview_ctrl is not None and not getattr(webview_ctrl, "IsDisposed", False):
-            try:
+            with contextlib.suppress(Exception):
                 import System.Drawing as Drawing  # type: ignore[import-not-found]
 
                 webview_ctrl.DefaultBackgroundColor = Drawing.Color.Transparent
-            except Exception:
-                pass
             webview_ctrl.BringToFront()
 
     def sync_after_fullscreen_toggle(self, is_fullscreen: bool) -> None:
@@ -1210,12 +1173,10 @@ class NativeMpvHost:
             if cur_ws:
                 self._last_window_state = cur_ws
             if not fs_active:
-                try:
+                with contextlib.suppress(Exception):
                     handle = getattr(form, "Handle", None)
                     if handle is not None:
                         apply_windows_dwm_chrome(int(handle.ToInt64()))
-                except Exception:
-                    pass
             if panel is None or getattr(panel, "IsDisposed", False):
                 return
             with self._lock:
@@ -1283,12 +1244,10 @@ class NativeMpvHost:
             if cur_ws:
                 self._last_window_state = cur_ws
             if not is_fs:
-                try:
+                with contextlib.suppress(Exception):
                     handle = getattr(form, "Handle", None)
                     if handle is not None:
                         apply_windows_dwm_chrome(int(handle.ToInt64()))
-                except Exception:
-                    pass
             if panel is None or getattr(panel, "IsDisposed", False):
                 return
             with self._lock:
@@ -1401,12 +1360,10 @@ class NativeMpvHost:
                 native_form.WindowState = WinForms.FormWindowState.Maximized
             self._last_window_state = "Maximized" if start_maximized else "Normal"
 
-            try:
+            with contextlib.suppress(Exception):
                 handle = getattr(native_form, "Handle", None)
                 if handle is not None:
                     apply_windows_dwm_chrome(int(handle.ToInt64()))
-            except Exception:
-                pass
             logger.info(
                 "Geometria da janela configurada (restaurada=%sx%s em %s,%s; maximizada=%s)",
                 rw,
@@ -1429,19 +1386,15 @@ class NativeMpvHost:
             self._last_pointer_pos = pos
         self._last_pointer_activity_ms = int(time.monotonic() * 1000)
         if self._on_pointer_move is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._on_pointer_move()
-            except Exception:
-                pass
 
     def record_double_click(self) -> None:
         """Registra duplo-clique sobre o video via contador atomico (zero evaluate_js na thread WinForms)."""
         self._double_click_seq += 1
         if self._on_double_click is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._on_double_click()
-            except Exception:
-                pass
 
     def attach(self, window: Any, ico_path: Path | None = None, *, start_maximized: bool = True) -> int | None:
         """Anexa o host nativo a janela pywebview (WinForms/WebView2), configura bounds/maximizar e DWM Windows 11."""
@@ -1468,10 +1421,8 @@ class NativeMpvHost:
                 import System.Windows.Forms as WinForms  # type: ignore[import-not-found]
 
                 if ico_path is not None and ico_path.exists():
-                    try:
+                    with contextlib.suppress(Exception):
                         native_form.Icon = Drawing.Icon(str(ico_path))
-                    except Exception:
-                        pass
 
                 self.configure_window_bounds_and_state(native_form, start_maximized=start_maximized)
 
@@ -1567,10 +1518,8 @@ class NativeMpvHost:
             if top_px <= 0 and bottom_px <= 0:
                 if old_rgn is not None:
                     panel.Region = None
-                    try:
+                    with contextlib.suppress(Exception):
                         old_rgn.Dispose()
-                    except Exception:
-                        pass
                 return
             import System.Drawing as Drawing  # type: ignore[import-not-found]
 
@@ -1579,10 +1528,8 @@ class NativeMpvHost:
             new_rgn = Drawing.Region(Drawing.Rectangle(0, vis_top, max(1, int(iw)), vis_h))
             panel.Region = new_rgn
             if old_rgn is not None:
-                try:
+                with contextlib.suppress(Exception):
                     old_rgn.Dispose()
-                except Exception:
-                    pass
         except Exception as exc:
             logger.debug("Aviso ao atualizar regiao de sobreposicao HUD do painel: %s", exc)
 
@@ -1678,11 +1625,9 @@ class NativeMpvHost:
                 if form is not None:
                     cs = getattr(form, "ClientSize", None)
                     if cs is not None:
-                        try:
+                        with contextlib.suppress(Exception):
                             cw = max(1, int(cs.Width))
                             ch = max(1, int(cs.Height))
-                        except Exception:
-                            pass
                 ix, iy, iw, ih = compute_mini_player_bounds(
                     cw,
                     ch,
@@ -2119,12 +2064,10 @@ class NativeMpvHost:
         max_label_w = 132
         for entry in items:
             lbl = str(entry.get("label", ""))
-            try:
+            with contextlib.suppress(Exception):
                 measured = int(WinForms.TextRenderer.MeasureText(lbl, font_selected).Width)
                 if measured > max_label_w:
                     max_label_w = measured
-            except Exception:
-                pass
         item_width = max(204, min(320, max_label_w + 68))
         display_none = getattr(WinForms.ToolStripItemDisplayStyle, "None")
 
@@ -2146,18 +2089,19 @@ class NativeMpvHost:
             mi.Padding = WinForms.Padding(14, 8, 14, 8)
 
             if on_select is not None:
-                cb = on_select
-
-                def _make_click(chosen_val: Any) -> Callable[[Any, Any], None]:
+                def _make_click(
+                    chosen_val: Any,
+                    callback: Callable[[Any], None],
+                ) -> Callable[[Any, Any], None]:
                     def _on_click(_s: Any, _e: Any) -> None:
                         try:
-                            cb(chosen_val)
+                            callback(chosen_val)
                         except Exception as exc:
                             logger.debug("Aviso ao aplicar selecao do popup nativo: %s", exc)
 
                     return _on_click
 
-                mi.Click += _make_click(val)
+                mi.Click += _make_click(val, on_select)
 
             menu.Items.Add(mi)
 
@@ -2214,21 +2158,17 @@ class NativeMpvHost:
                 if self._active_popup_menu is not None:
                     prev_menu = self._active_popup_menu
                     self._active_popup_menu = None
-                    try:
+                    with contextlib.suppress(Exception):
                         prev_menu.Close()
                         prev_menu.Dispose()
-                    except Exception:
-                        pass
 
                 menu, menu_w, menu_h = self._build_native_popup_menu(items, on_select=on_select)
 
                 def _on_menu_opened(_s: Any, _e: Any) -> None:
-                    try:
+                    with contextlib.suppress(Exception):
                         handle = getattr(menu, "Handle", None)
                         if handle is not None:
                             apply_popup_rounded_chrome(int(handle.ToInt64()), menu, radius=12)
-                    except Exception:
-                        pass
 
                 def _on_menu_closed(_s: Any, _e: Any) -> None:
                     is_current = self._active_popup_menu is menu
@@ -2236,10 +2176,8 @@ class NativeMpvHost:
                         self._active_popup_menu = None
                         self.record_popup_closed(norm_kind)
                     if on_closed is not None:
-                        try:
+                        with contextlib.suppress(Exception):
                             on_closed()
-                        except Exception:
-                            pass
 
                 menu.Opened += _on_menu_opened
                 menu.Closed += _on_menu_closed
@@ -2256,7 +2194,7 @@ class NativeMpvHost:
                     popup_x = int(round(screen_x or 0.0))
                     popup_y = int(round(screen_y or 0.0)) - menu_h
 
-                try:
+                with contextlib.suppress(Exception):
                     screen_bounds = WinForms.Screen.FromPoint(Drawing.Point(popup_x + menu_w // 2, max(0, popup_y + menu_h))).Bounds
                     margin = 8
                     max_x = int(screen_bounds.Right) - menu_w - margin
@@ -2265,8 +2203,6 @@ class NativeMpvHost:
                     min_y = int(screen_bounds.Top) + margin
                     popup_x = max(min_x, min(popup_x, max_x))
                     popup_y = max(min_y, min(popup_y, max_y))
-                except Exception:
-                    pass
 
                 with self._lock:
                     self._active_popup_menu = menu
@@ -2332,19 +2268,15 @@ class NativeMpvHost:
                 if self._active_popup_menu is not None:
                     prev_menu = self._active_popup_menu
                     self._active_popup_menu = None
-                    try:
+                    with contextlib.suppress(Exception):
                         prev_menu.Close()
                         prev_menu.Dispose()
-                    except Exception:
-                        pass
                 if self._active_settings_form is not None:
                     prev_form = self._active_settings_form
                     self._active_settings_form = None
-                    try:
+                    with contextlib.suppress(Exception):
                         prev_form.Close()
                         prev_form.Dispose()
-                    except Exception:
-                        pass
 
                 bg_color = Drawing.Color.FromArgb(*POPUP_BG_RGB)                 # #120D22
                 hover_color = Drawing.Color.FromArgb(*POPUP_HOVER_RGB)           # #231844
@@ -2391,10 +2323,8 @@ class NativeMpvHost:
                 form.Opacity = 0.93
                 form.KeyPreview = True
                 form.TopMost = False
-                try:
+                with contextlib.suppress(Exception):
                     form.Owner = native_form
-                except Exception:
-                    pass
 
                 state_box: dict[str, Any] = {
                     "view": "main",
@@ -2417,23 +2347,19 @@ class NativeMpvHost:
                     h = _compute_height()
                     px = anchor_right_screen - menu_w
                     py = anchor_bottom_screen - h
-                    try:
+                    with contextlib.suppress(Exception):
                         sb = WinForms.Screen.FromPoint(
                             Drawing.Point(px + menu_w // 2, anchor_bottom_screen)
                         ).Bounds
                         margin = 8
                         px = max(int(sb.Left) + margin, min(px, int(sb.Right) - menu_w - margin))
                         py = max(int(sb.Top) + margin, min(py, int(sb.Bottom) - h - margin))
-                    except Exception:
-                        pass
                     form.Size = Drawing.Size(menu_w, h)
                     form.Location = Drawing.Point(int(px), int(py))
-                    try:
+                    with contextlib.suppress(Exception):
                         handle = getattr(form, "Handle", None)
                         if handle is not None:
                             apply_popup_rounded_chrome(int(handle.ToInt64()), form, radius=12)
-                    except Exception:
-                        pass
 
                 def _fire_closed_once() -> None:
                     if state_box["closed_fired"]:
@@ -2444,22 +2370,18 @@ class NativeMpvHost:
                         self._active_settings_form = None
                         self.record_popup_closed(norm_kind)
                         if on_closed is not None:
-                            try:
+                            with contextlib.suppress(Exception):
                                 on_closed()
-                            except Exception:
-                                pass
 
                 def _close_overlay() -> None:
                     if state_box["closing"]:
                         return
                     state_box["closing"] = True
                     _fire_closed_once()
-                    try:
+                    with contextlib.suppress(Exception):
                         if not getattr(form, "IsDisposed", False):
                             form.Close()
                             form.Dispose()
-                    except Exception:
-                        pass
 
                 def _row_rects() -> list[tuple[int, int, int]]:
                     """Retorna lista de (idx, y_top, y_bottom) clicaveis na tela atual."""
@@ -2727,19 +2649,15 @@ class NativeMpvHost:
                     self._last_closed_popup_ts = 0.0
                 form.Show()
                 form.Activate()
-                try:
+                with contextlib.suppress(Exception):
                     handle = getattr(form, "Handle", None)
                     if handle is not None:
                         apply_popup_rounded_chrome(int(handle.ToInt64()), form, radius=12)
-                except Exception:
-                    pass
             except Exception as exc:
                 if form is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         if not getattr(form, "IsDisposed", False):
                             form.Dispose()
-                    except Exception:
-                        pass
                 self.record_popup_closed(norm_kind)
                 logger.warning("Aviso ao exibir menu nativo translucido do player: %s", exc)
 
@@ -2763,17 +2681,13 @@ class NativeMpvHost:
 
         def _close() -> None:
             if menu is not None:
-                try:
+                with contextlib.suppress(Exception):
                     menu.Close()
                     menu.Dispose()
-                except Exception:
-                    pass
             if settings_form is not None:
-                try:
+                with contextlib.suppress(Exception):
                     settings_form.Close()
                     settings_form.Dispose()
-                except Exception:
-                    pass
 
         self._run_on_owner_thread(_close)
 

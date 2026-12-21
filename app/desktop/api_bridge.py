@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -297,18 +299,14 @@ class ApiBridge:
             self._init_playback_engine(wid=None)
 
         if self._auto_start_telemetry:
-            try:
+            with contextlib.suppress(Exception):
                 self._sync_telemetry_for_active_source(panel_visible=False)
-            except Exception:
-                pass
 
     def trim_idle_caches(self) -> dict[str, int]:
         """Libera caches ociosos em RAM sob pressao de memoria sem interromper reproducao ativa."""
         trimmed_thumbs = 0
-        try:
+        with contextlib.suppress(Exception):
             trimmed_thumbs = self._image_cache.trim_memory_cache(keep_ratio=0.25)
-        except Exception:
-            pass
         cleared_bundle = 0
         with self._lock:
             if self._preloaded_bundle is not None:
@@ -600,19 +598,15 @@ class ApiBridge:
 
         # Pre-aquece sinopses dos destaques da Home e inicia analise automatica de playlists em segundo plano
         if not self._headless_player:
-            try:
+            with contextlib.suppress(Exception):
                 home_data = self._media_service.get_home_data(sid, use_cache=True)
                 home_vods: list[MediaItem] = []
                 if home_data.featured_item is not None and home_data.featured_item.media_type != MediaType.LIVE:
                     home_vods.append(home_data.featured_item)
                 home_vods.extend(home_data.movies_preview[:3])
                 self._metadata_service.prewarm_home_synopses(home_vods, max_items=4)
-            except Exception:
-                pass
-            try:
+            with contextlib.suppress(Exception):
                 self._playlist_analyzer.start_background_analysis(include_zero_counts=True)
-            except Exception:
-                pass
 
         with self._lock:
             self._boot_state.update(
@@ -682,7 +676,7 @@ class ApiBridge:
         sid = active.id
 
         def _worker() -> None:
-            try:
+            with contextlib.suppress(Exception):
                 sections = self._media_service.prewarm_all_sections(sid)
                 self._build_preloaded_bundle_for_source(sid)
                 targets = self._media_service.collect_thumbnail_preload_targets(
@@ -697,8 +691,6 @@ class ApiBridge:
                     sid,
                     priority_urls=[t[0] for t in targets if t and t[0]],
                 )
-            except Exception:
-                pass
 
         threading.Thread(target=_worker, name="mirmidown2-prewarm", daemon=True).start()
         initial_targets = self._media_service.collect_thumbnail_preload_targets(
@@ -983,7 +975,7 @@ class ApiBridge:
                 self._bump_revision()
                 if res.ok:
                     if int(res.item_count or 0) > 0 and not self._cleaned_up:
-                        try:
+                        with contextlib.suppress(Exception):
                             sections = self._media_service.prewarm_all_sections(int(source_id))
                             self._build_preloaded_bundle_for_source(int(source_id))
                             priority_targets = self._media_service.collect_thumbnail_preload_targets(
@@ -1008,8 +1000,6 @@ class ApiBridge:
                                     timeout_secs=3.5,
                                     on_progress=_on_sync_thumb_progress,
                                 )
-                        except Exception:
-                            pass
                     self.start_background_prewarm()
                     if not self._cleaned_up:
                         self._sync_telemetry_for_active_source()
@@ -1242,10 +1232,8 @@ class ApiBridge:
                         },
                     }
                 if approved_n > 0 and not self._cleaned_up and not self._headless_player:
-                    try:
+                    with contextlib.suppress(Exception):
                         self._playlist_analyzer.start_background_analysis(include_zero_counts=True)
-                    except Exception:
-                        pass
             except Exception as exc:
                 with self._lock:
                     self._batch_state.update(
@@ -1763,7 +1751,8 @@ class ApiBridge:
                 }
 
             task = enq.task
-            assert task is not None
+            if task is None:
+                raise RuntimeError("Tarefa de download ausente apos enfileiramento.")
             fresh = self._download_service.get_task(task.id) or task
             return {
                 "ok": True,
@@ -1836,7 +1825,10 @@ class ApiBridge:
             if sys.platform == "win32":
                 os.startfile(str(folder))  # type: ignore[attr-defined]
             else:
-                subprocess.Popen(["xdg-open", str(folder)])
+                opener = shutil.which("xdg-open")
+                if not opener:
+                    return {"ok": False, "message": "Utilitário xdg-open não encontrado."}
+                subprocess.Popen([opener, str(folder)])
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
@@ -1931,25 +1923,17 @@ class ApiBridge:
     def factory_reset(self) -> dict[str, Any]:
         """Restauracao completa de fabrica: para midia/downloads, limpa banco/caches e restaura padroes."""
         # 1. Para reproducao ativa, fecha PiP, tela cheia e popups nativos
-        try:
+        with contextlib.suppress(Exception):
             self._mpv_host.exit_pip(restore_main_window=False, stop_playback=False)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.stop_playback()
-        except Exception:
-            pass
 
         # 2. Cancela triagem em lote, pausa analisador e para telemetria em segundo plano
         self._batch_cancel_event.set()
-        try:
+        with contextlib.suppress(Exception):
             self._telemetry_service.stop(flush=False)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self._playlist_analyzer.pause()
-        except Exception:
-            pass
 
         # 3. Limpa fila assincrona de historico/volume pendentes
         with self._persist_cond:
@@ -1959,18 +1943,14 @@ class ApiBridge:
         # 4. Cancela e remove todos os registros de downloads ativos/na fila/historico
         for task in list(self._download_service.list_tasks()):
             if task.id is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._download_service.cancel_download(int(task.id), remove_record=True)
-                except Exception:
-                    pass
 
         # 5. Remove fontes IPTV e credenciais associadas
-        try:
+        with contextlib.suppress(Exception):
             existing_ids = [int(s.id) for s in self._source_manager.list_sources() if s.id is not None]
             if existing_ids:
                 self._source_manager.delete_sources(existing_ids)
-        except Exception:
-            pass
 
         # 6. Limpa todas as tabelas de dados do usuario no SQLite
         db = self._media_service._library_repo._db
@@ -2008,10 +1988,8 @@ class ApiBridge:
         self._media_service.set_setting("volume", "80")
 
         # 8. Limpa caches de miniaturas (RAM + disco) e cache de timeshift
-        try:
+        with contextlib.suppress(Exception):
             self._image_cache.clear_cache()
-        except Exception:
-            pass
         for cache_dir in (self._paths.data_dir / "thumbs_cache", self._paths.timeshift_cache_dir):
             if cache_dir.exists():
                 for child in list(cache_dir.rglob("*")):
@@ -2036,14 +2014,15 @@ class ApiBridge:
                             base_path = Path(handler.baseFilename).resolve()
                             if not base_path.is_relative_to(resolved_log_dir):
                                 continue
-                        except Exception:
+                        except Exception as exc:
+                            logger.debug("Aviso ao resolver baseFilename de log handler: %s", exc)
                             continue
                         handler.acquire()
                         try:
                             handler.flush()
                             handler.close()
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            logger.debug("Aviso ao fechar log handler durante factory_reset: %s", exc)
                         finally:
                             handler.release()
             for child in list(log_dir.glob("*.log*")):
@@ -2116,7 +2095,8 @@ class ApiBridge:
 
         if self._engine is None:
             self._init_playback_engine(wid=self._mpv_host.wid)
-        assert self._engine is not None
+        if self._engine is None:
+            raise RuntimeError("Motor libmpv indisponivel.")
 
         vlc_opts = item.extra_metadata.get("vlc_opts") if isinstance(item.extra_metadata, dict) else None
         self._engine.play(
@@ -2152,7 +2132,8 @@ class ApiBridge:
         self._current_is_live = False
         if self._engine is None:
             self._init_playback_engine(wid=self._mpv_host.wid)
-        assert self._engine is not None
+        if self._engine is None:
+            raise RuntimeError("Motor libmpv indisponivel.")
         self._engine.play(str(p), is_live=False, allow_local_file=True)
         self._mpv_host.update_pip_metadata(title=item.title, is_live=False, is_paused=False)
         return {"ok": True, "item": _serialize_item(item), "is_live": False}
@@ -2340,12 +2321,10 @@ class ApiBridge:
         self.close_native_player_menu(clear_guard=True)
         target = (not self._is_fullscreen) if force is None else bool(force)
         if target != self._is_fullscreen and self._window is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._window.toggle_fullscreen()
                 self._is_fullscreen = target
                 self._mpv_host.sync_after_fullscreen_toggle(self._is_fullscreen)
-            except Exception:
-                pass
         return {"ok": True, "fullscreen": self._is_fullscreen}
 
     def get_player_menu_options(self) -> dict[str, Any]:
@@ -2762,7 +2741,7 @@ class ApiBridge:
             return
         self._cleaned_up = True
         self._batch_cancel_event.set()
-        try:
+        with contextlib.suppress(Exception):
             if self._engine is not None:
                 if self._current_item is not None and self._current_item.source_id > 0:
                     self._enqueue_history_save(
@@ -2771,8 +2750,6 @@ class ApiBridge:
                         self._engine.current_duration,
                     )
                 self._schedule_volume_persist(self._engine.get_volume())
-        except Exception:
-            pass
         # Flush garantido da fila de historico antes de encerrar a thread de persistencia
         self.flush_persistence(timeout=3.0)
         with self._persist_cond:

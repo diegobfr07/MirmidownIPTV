@@ -166,7 +166,8 @@ class SourceRepository:
             )
             source_id = int(cursor.lastrowid)
         created = self.get_by_id(source_id)
-        assert created is not None
+        if created is None:
+            raise RuntimeError(f"Fonte {source_id} nao encontrada apos criacao.")
         return created
 
     def update(self, source: SourceProfile) -> SourceProfile:
@@ -202,7 +203,8 @@ class SourceRepository:
                 ),
             )
         updated = self.get_by_id(source.id)
-        assert updated is not None
+        if updated is None:
+            raise RuntimeError(f"Fonte {source.id} nao encontrada apos atualizacao.")
         return updated
 
     def set_active(self, source_id: int) -> SourceProfile | None:

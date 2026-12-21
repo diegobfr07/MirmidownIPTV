@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import traceback
@@ -55,11 +56,9 @@ class _SanitizingFilter(logging.Filter):
         if isinstance(record.exc_text, str) and record.exc_text:
             record.exc_text = sanitize_log_text(record.exc_text)
         elif isinstance(record.exc_info, tuple) and len(record.exc_info) == 3 and record.exc_info[0] is not None:
-            try:
+            with contextlib.suppress(Exception):
                 formatted_exc = "".join(traceback.format_exception(*record.exc_info)).rstrip("\n")
                 record.exc_text = sanitize_log_text(formatted_exc)
-            except Exception:
-                pass
         return True
 
 

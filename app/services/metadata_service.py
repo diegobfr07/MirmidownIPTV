@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
@@ -520,7 +521,7 @@ class MetadataService:
 
         if index is None:
             index = {}
-            try:
+            with contextlib.suppress(Exception):
                 resp = client.get(
                     api_url,
                     params={"username": username, "password": password, "action": "get_series"},
@@ -538,8 +539,6 @@ class MetadataService:
                                 key = re.sub(r"\s+", " ", _strip_accents(c_name or name_val).lower()).strip()
                                 if key and key not in index:
                                     index[key] = sid_val
-            except Exception:
-                pass
             with self._in_flight_lock:
                 self._xtream_series_index[source_id] = index
 
@@ -685,7 +684,7 @@ class MetadataService:
 
                 # Fallback opensearch quando list=search nao trouxe candidatos plausiveis
                 if not candidate_titles:
-                    try:
+                    with contextlib.suppress(Exception):
                         os_resp = client.get(
                             "https://pt.wikipedia.org/w/api.php",
                             params={
@@ -704,8 +703,6 @@ class MetadataService:
                                     if pt and pt not in seen and self._is_plausible_wiki_hit(clean_title, title_tokens, pt, ""):
                                         seen.add(pt)
                                         candidate_titles.append(pt)
-                    except Exception:
-                        pass
 
                 for page_title in candidate_titles[:3]:
                     extract = ""

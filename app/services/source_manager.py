@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_futures
@@ -1056,7 +1057,7 @@ class SourceManager:
         auth_params: dict[str, str],
         action: str,
     ) -> dict[str, str]:
-        try:
+        with contextlib.suppress(Exception):
             resp = client.get(api_url, params={**auth_params, "action": action})
             if resp.status_code == 200:
                 payload = resp.json()
@@ -1066,8 +1067,6 @@ class SourceManager:
                         for c in payload
                         if isinstance(c, dict)
                     }
-        except Exception:
-            pass
         return {}
 
     def resolve_playable_url(

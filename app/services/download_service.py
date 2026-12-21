@@ -295,7 +295,7 @@ class DownloadService:
             raise ValueError("Valor inválido para limite de velocidade.") from exc
         if clean not in ALLOWED_DOWNLOAD_SPEED_LIMITS_MBS:
             raise ValueError(
-                f"Limite de velocidade deve ser 0 (Ilimitado) ou múltiplo de 10 entre 10 e 100 MB/s."
+                "Limite de velocidade deve ser 0 (Ilimitado) ou múltiplo de 10 entre 10 e 100 MB/s."
             )
         self._speed_limiter.set_limit_mbs(clean)
         if persist:
@@ -646,7 +646,8 @@ class DownloadService:
                 self._errors.pop(task_id, None)
 
         task = self.get_task(task_id)
-        assert task is not None
+        if task is None:
+            raise RuntimeError(f"Tarefa de download {task_id} nao encontrada apos insercao.")
         self.tasks_changed.emit()
 
         if auto_start:

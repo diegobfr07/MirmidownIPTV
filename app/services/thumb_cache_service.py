@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -226,7 +227,7 @@ class ThumbCacheService:
 
     @staticmethod
     def url_hash(url: str) -> str:
-        return hashlib.sha1(url.strip().encode("utf-8")).hexdigest()
+        return hashlib.sha256(url.strip().encode("utf-8")).hexdigest()
 
     def _mark_failed_locked(self, clean: str, *, rejected: bool = False) -> None:
         now = time.monotonic()
@@ -285,10 +286,8 @@ class ThumbCacheService:
         existing = self.get_cached_bytes(clean)
         if existing is not None:
             if mark_db and self._media_repo is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._media_repo.mark_thumb_cached_by_url(clean, source_id=source_id)
-                except Exception:
-                    pass
             return existing
 
         now = time.monotonic()
@@ -412,10 +411,8 @@ class ThumbCacheService:
                     continue
                 if self.find_cached_file(clean) is not None:
                     if self._media_repo is not None:
-                        try:
+                        with contextlib.suppress(Exception):
                             self._media_repo.mark_thumb_cached_by_url(clean, source_id=source_id)
-                        except Exception:
-                            pass
                     continue
                 self._priority_queue[clean] = clean
                 self._priority_queue.move_to_end(clean)
@@ -451,10 +448,8 @@ class ThumbCacheService:
             for fut in as_completed(futs):
                 if self._stop_event.is_set():
                     break
-                try:
+                with contextlib.suppress(Exception):
                     fut.result()
-                except Exception:
-                    pass
 
     def start_progressive_preload(
         self,
@@ -518,10 +513,8 @@ class ThumbCacheService:
                     for fut in as_completed(futs):
                         if self._stop_event.is_set():
                             return
-                        try:
+                        with contextlib.suppress(Exception):
                             fut.result()
-                        except Exception:
-                            pass
 
             # Prioridade 2: varredura acumulativa em lotes paginados de 100 itens com thumb_cached = 0
             after_id = 0
@@ -557,10 +550,8 @@ class ThumbCacheService:
                     for fut in as_completed(futs):
                         if self._stop_event.is_set():
                             return
-                        try:
+                        with contextlib.suppress(Exception):
                             fut.result()
-                        except Exception:
-                            pass
 
         self.prune_if_needed()
 
@@ -608,10 +599,8 @@ class ThumbCacheService:
                 except OSError:
                     pass
         if self._media_repo is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._media_repo.reset_thumb_cached_flags()
-            except Exception:
-                pass
         return removed
 
     def get_stats(self, source_id: int | None = None) -> dict[str, Any]:
@@ -638,15 +627,11 @@ class ThumbCacheService:
         with self._priority_cond:
             self._priority_queue.clear()
             self._priority_cond.notify_all()
-        try:
+        with contextlib.suppress(Exception):
             self._priority_executor.shutdown(wait=False, cancel_futures=True)
-        except Exception:
-            pass
         if self._priority_thread.is_alive():
             self._priority_thread.join(timeout=1.5)
         if self._progressive_thread is not None and self._progressive_thread.is_alive():
             self._progressive_thread.join(timeout=1.5)
-        try:
+        with contextlib.suppress(Exception):
             self._http_client.close()
-        except Exception:
-            pass

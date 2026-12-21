@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import threading
@@ -363,10 +364,8 @@ class ImageCache:
                 self._cond.notify_all()
 
         if callable(on_progress):
-            try:
+            with contextlib.suppress(Exception):
                 on_progress(already_done, total)
-            except Exception:
-                pass
 
         deadline = time.monotonic() + max(0.2, float(timeout_secs))
         completed_new = 0
@@ -380,10 +379,8 @@ class ImageCache:
                     still_pending.append((url, evt))
             pending = still_pending
             if callable(on_progress):
-                try:
+                with contextlib.suppress(Exception):
                     on_progress(already_done + completed_new, total)
-                except Exception:
-                    pass
             if pending:
                 time.sleep(0.06)
 
@@ -581,10 +578,8 @@ class ImageCache:
                 except OSError:
                     pass
         if self._ssd_cache is not None and hasattr(self._ssd_cache, "clear_cache"):
-            try:
+            with contextlib.suppress(Exception):
                 removed += int(self._ssd_cache.clear_cache())  # type: ignore[attr-defined]
-            except Exception:
-                pass
         return removed
 
     def shutdown(self, timeout_ms: int = 1500) -> None:
@@ -600,7 +595,5 @@ class ImageCache:
         per_worker = max(0.05, (timeout_ms / 1000.0) / max(1, len(self._workers)))
         for worker in self._workers:
             worker.join(timeout=per_worker)
-        try:
+        with contextlib.suppress(Exception):
             self._http_client.close()
-        except Exception:
-            pass

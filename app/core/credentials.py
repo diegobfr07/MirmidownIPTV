@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from abc import ABC, abstractmethod
@@ -169,10 +170,8 @@ class WindowsCredentialStore(CredentialStore):
                 for legacy_service in self._legacy_service_names:
                     legacy = keyring.get_password(legacy_service, ref)
                     if legacy is not None:
-                        try:
+                        with contextlib.suppress(Exception):
                             keyring.set_password(self._service_name, ref, legacy)
-                        except Exception:
-                            pass
                         return legacy
             return secret
         except Exception as exc:

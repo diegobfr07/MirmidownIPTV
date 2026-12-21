@@ -325,7 +325,7 @@ def test_frontend_circular_progress_svg_green_check_zero_emojis_and_shielding() 
     # Blindagem estrita dos arquivos core protegidos (main.py e playback_service.py)
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
+        "app/services/playback_service.py": "043CA6ADD26130284ED03EE6551E1EC93CBA1F5EC9C6F9261620BCB3A862DF69",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

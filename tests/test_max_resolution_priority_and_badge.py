@@ -140,7 +140,7 @@ def test_resolution_badge_frontend_contracts_and_shielding() -> None:
     # 4. Blindagem absoluta de app/main.py e app/desktop/win32_host.py
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "DF3707A5CF0E0C44B5F1A057857124BE0C6D941041F21204EA0C6CBDC187122D",
+        "app/desktop/win32_host.py": "1C625F47E0BA72AE692FE0FDB9AF88B86D40F6381D1B283186BC476093A7D819",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

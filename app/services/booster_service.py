@@ -7,6 +7,7 @@ Windows, antivirus, runtime WebView2/libmpv e o proprio Mirmidown IPTV.
 
 from __future__ import annotations
 
+import contextlib
 import base64
 import concurrent.futures
 import ctypes
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
+from pathlib import Path
 import socket
 import statistics
 import struct
@@ -572,12 +574,10 @@ class BoosterService:
         psapi = ctypes.windll.psapi
         trimmed = 0
         # Trim seguro do proprio processo para liberar paginas ociosas imediatamente
-        try:
+        with contextlib.suppress(Exception):
             cur_handle = ctypes.c_void_p(int(kernel32.GetCurrentProcess()))
             if psapi.EmptyWorkingSet(cur_handle):
                 trimmed += 1
-        except Exception:
-            pass
 
         for proc in processes:
             if is_protected_process(proc.name, proc.pid):
@@ -593,8 +593,8 @@ class BoosterService:
             try:
                 if psapi.EmptyWorkingSet(h_arg):
                     trimmed += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Aviso ao executar EmptyWorkingSet (pid=%s): %s", proc.pid, exc)
             finally:
                 kernel32.CloseHandle(h_arg)
         return trimmed
@@ -624,9 +624,16 @@ class BoosterService:
             return (1, "")
         try:
             encoded = _encode_ps_command(script)
+            ps_exe = str(
+                Path(os.environ.get("SystemRoot", r"C:\Windows"))
+                / "System32"
+                / "WindowsPowerShell"
+                / "v1.0"
+                / "powershell.exe"
+            )
             proc = subprocess.run(
                 [
-                    "powershell.exe",
+                    ps_exe,
                     "-NoProfile",
                     "-NonInteractive",
                     "-ExecutionPolicy",
@@ -724,14 +731,13 @@ class BoosterService:
                 elapsed = (time.perf_counter() - t0) * 1000.0
                 if data:
                     samples.append(elapsed)
-            except Exception:
+            except Exception as exc:
+                logger.debug("Amostra DNS falhou (%s): %s", server_ip, exc)
                 continue
             finally:
                 if sock is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         sock.close()
-                    except Exception:
-                        pass
         if not samples:
             return None
         return round(float(statistics.median(samples)), 1)

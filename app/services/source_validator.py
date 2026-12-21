@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
@@ -610,7 +611,7 @@ class SourceValidator:
                 probe_url: str | None = None
 
                 # 1. Verifica categorias ao vivo (leve) para contagem e deteccao BR
-                try:
+                with contextlib.suppress(Exception):
                     cat_resp = client.get(api_url, params={**params, "action": "get_live_categories"})
                     if cat_resp.status_code == 200:
                         cats = cat_resp.json()
@@ -619,12 +620,10 @@ class SourceValidator:
                             for c in cats[:150]:
                                 if isinstance(c, dict) and c.get("category_name"):
                                     sample_texts.append(str(c["category_name"]))
-                except Exception:
-                    pass
 
                 # 2. Amostra curta de canais ao vivo (ate 64 KB) para extrair 1 URL de stream real e detectar BR
                 if probe_stream or not sample_texts:
-                    try:
+                    with contextlib.suppress(Exception):
                         with client.stream(
                             "GET",
                             api_url,
@@ -646,12 +645,10 @@ class SourceValidator:
                                 if id_match and source.username and password:
                                     stream_id = id_match.group(1)
                                     probe_url = f"{base_root}/live/{source.username}/{password}/{stream_id}.ts"
-                    except Exception:
-                        pass
 
                 # 3. Fallback leve via get.php (ate 64 KB) caso get_live_streams nao tenha retornado stream_id
                 if probe_url is None and (probe_stream or not sample_texts):
-                    try:
+                    with contextlib.suppress(Exception):
                         with client.stream(
                             "GET",
                             f"{base_root}/get.php",
@@ -679,8 +676,6 @@ class SourceValidator:
                                     sample_texts.append(f"{it.category} {it.title}")
                                 if probe_url is None:
                                     probe_url = self._pick_probe_stream_url(parsed_m3u.items)
-                    except Exception:
-                        pass
 
                 eval_res.is_brazilian = detect_brazilian_content(sample_texts)
 

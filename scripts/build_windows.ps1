@@ -21,6 +21,12 @@ $MpvDll = Join-Path $ProjectRoot "libs\mpv\libmpv-2.dll"
 if (-not (Test-Path $MpvDll)) {
     throw "libs\mpv\libmpv-2.dll nao encontrado!"
 }
+$ExpectedMpvSha256 = "0CDEA144D82472C0FA7B74E6184D30CBEA123D2BCAD9F4F8DEC9BDED4FCCB62A"
+$ActualMpvSha256 = (Get-FileHash -Algorithm SHA256 -Path $MpvDll).Hash
+if ($ActualMpvSha256 -ne $ExpectedMpvSha256) {
+    throw "SHA-256 invalido para libs\mpv\libmpv-2.dll! Esperado: $ExpectedMpvSha256 | Obtido: $ActualMpvSha256"
+}
+Write-Host "libmpv-2.dll SHA-256 verificado ($ActualMpvSha256)." -ForegroundColor DarkGray
 
 $OldDir = Join-Path $ProjectRoot "dist\MirmidownIPTV"
 if (Test-Path $OldDir) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import locale
 import logging
 import math
@@ -515,6 +516,7 @@ class PlaybackEngine:
         try:
             mpv_mod = load_mpv_module()
             kwargs: dict[str, Any] = {
+                "config": False,
                 "ytdl": False,
                 "load_scripts": False,
                 "osc": False,
@@ -1113,7 +1115,7 @@ class PlaybackEngine:
             event_sid = self._play_session_id
         reason = "unknown"
         error_detail = ""
-        try:
+        with contextlib.suppress(Exception):
             data = getattr(event, "data", None)
             if isinstance(data, dict):
                 reason = str(data.get("reason", "unknown"))
@@ -1127,8 +1129,6 @@ class PlaybackEngine:
                 err = getattr(data, "error", 0)
                 if err:
                     error_detail = f"codigo {err}"
-        except Exception:
-            pass
         threading.Thread(
             target=self._handle_end_file,
             args=(reason, error_detail, event_sid),
@@ -1257,10 +1257,8 @@ class PlaybackEngine:
         def _do(player: Any) -> None:
             if not is_live:
                 self._apply_stream_cache_profile(player, is_live=False)
-            try:
+            with contextlib.suppress(Exception):
                 player["hls-bitrate"] = "max"
-            except Exception:
-                pass
             player.pause = False
             player.play(url_to_play)
 
@@ -1345,11 +1343,9 @@ class PlaybackEngine:
 
         def _do_play(player: Any) -> None:
             self._apply_stream_cache_profile(player, is_live=is_live)
-            try:
+            with contextlib.suppress(Exception):
                 player["hls-bitrate"] = "max"
-            except Exception:
-                pass
-            try:
+            with contextlib.suppress(Exception):
                 ua = (opts_copy.get("http-user-agent") if opts_copy else None) or IPTV_DEFAULT_USER_AGENT
                 with self._state_lock:
                     self._current_user_agent = ua
@@ -1361,8 +1357,6 @@ class PlaybackEngine:
                     player.referrer = ref
                 elif hasattr(player, "referrer"):
                     player.referrer = ""
-            except Exception:
-                pass
             try:
                 player.pause = False
                 player.play(clean_url)
@@ -1403,13 +1397,11 @@ class PlaybackEngine:
             self._cached_core_idle = True
 
         def _do_stop(player: Any) -> None:
-            try:
+            with contextlib.suppress(Exception):
                 if hasattr(player, "stop"):
                     player.stop()
                 else:
                     player.command("stop")
-            except Exception:
-                pass
             with self._state_lock:
                 self._timeshift_generation += 1
                 self._active_timeshift_session_dir = None
@@ -1636,10 +1628,8 @@ class PlaybackEngine:
             ("sub-ass-force-margins", False),
             ("sub-margin-y", 28),
         ):
-            try:
+            with contextlib.suppress(Exception):
                 player[prop] = val
-            except Exception:
-                pass
 
     def set_aspect_ratio(self, mode: str) -> None:
         clean_mode = str(mode or "auto")

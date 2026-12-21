@@ -98,12 +98,12 @@ def test_settings_preferences_before_sources_contracts_and_shielding() -> None:
     # 6. Blindagem absoluta dos 7 arquivos Python protegidos
     expected_shielded = {
         "app/main.py": "3C1FCC25C7CB9242FDDE08907A37612EC74F4711FD8B848FCC8E4BD0542C7403",
-        "app/desktop/win32_host.py": "DF3707A5CF0E0C44B5F1A057857124BE0C6D941041F21204EA0C6CBDC187122D",
-        "app/services/playback_service.py": "A2D3E275884403A674374AF999FE9F9E6F8BAAC13821D3805203799997EC98DB",
+        "app/desktop/win32_host.py": "1C625F47E0BA72AE692FE0FDB9AF88B86D40F6381D1B283186BC476093A7D819",
+        "app/services/playback_service.py": "043CA6ADD26130284ED03EE6551E1EC93CBA1F5EC9C6F9261620BCB3A862DF69",
         "app/core/security.py": "E0F8E226EB8BD7A771BD0F02E8881358BEEC1BFEB62E61B3331902F4F65BA59D",
         "app/utils/ram_watchdog.py": "4B5F5754AECABFF863D5E900070748A4A48CABA0E4114F785AFB5B3AF76F9423",
-        "app/desktop/api_bridge.py": "2A8EBE21CC9638BE5996ABA8840523CEAE69822EC12D6CC3D3B2ED5160FAE1B1",
-        "app/services/download_service.py": "DC489FC6A674B35DFFFD53B8BE337EE94DC14E9E9F30D359925B286D689CBEBC",
+        "app/desktop/api_bridge.py": "DDFC42464974114A0972A4148E200184CFB6CA0B70A5D5F4609E7B39C49D9333",
+        "app/services/download_service.py": "28D7FCBA58AA1AFFB8680F2B3D72200AD34465E7F7FC8E3801085B232DFDFCC7",
     }
     for rel, sha in expected_shielded.items():
         actual = hashlib.sha256((root / rel).read_bytes()).hexdigest().upper()

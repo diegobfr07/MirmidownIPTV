@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import sys
 import threading
-import time
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_futures
 from dataclasses import dataclass
@@ -525,17 +525,13 @@ class PlaylistAnalyzer:
         if self._user_pause_event.is_set():
             return "Pausada pelo usuário"
         if self._is_playback_active is not None:
-            try:
+            with contextlib.suppress(Exception):
                 if self._is_playback_active():
                     return "Pausada durante reprodução de vídeo (libmpv)"
-            except Exception:
-                pass
         if self._is_busy_cb is not None:
-            try:
+            with contextlib.suppress(Exception):
                 if self._is_busy_cb():
                     return "Aguardando sincronização ou importação ativa"
-            except Exception:
-                pass
         return None
 
     def get_status(self) -> dict[str, Any]:
@@ -832,7 +828,7 @@ class PlaylistAnalyzer:
                 sample_texts: list[str] = []
 
                 # 1. Categorias ao vivo (muito leve) para deteccao de pais
-                try:
+                with contextlib.suppress(Exception):
                     cat_resp = client.get(api_url, params={**auth_params, "action": "get_live_categories"})
                     if cat_resp.status_code == 200:
                         cats = cat_resp.json()
@@ -840,8 +836,6 @@ class PlaylistAnalyzer:
                             for c in cats[:150]:
                                 if isinstance(c, dict) and c.get("category_name"):
                                     sample_texts.append(str(c["category_name"]))
-                except Exception:
-                    pass
 
                 # 2. Contagem nativa em streaming dos 3 catalogos (sem baixar videos)
                 live_count = 0
@@ -855,7 +849,7 @@ class PlaylistAnalyzer:
                 ):
                     if self._stop_event.is_set():
                         break
-                    try:
+                    with contextlib.suppress(Exception):
                         with client.stream("GET", api_url, params={**auth_params, "action": action_name}) as s_resp:
                             if s_resp.status_code == 200:
                                 cnt, names = _count_json_array_stream(s_resp, cancel_event=self._stop_event)
@@ -867,8 +861,6 @@ class PlaylistAnalyzer:
                                     series_count = cnt
                                 if names and len(sample_texts) < 220:
                                     sample_texts.extend(names[: 220 - len(sample_texts)])
-                    except Exception:
-                        pass
 
                 total_count = live_count + movie_count + series_count
                 country_code, is_br = detect_playlist_country(

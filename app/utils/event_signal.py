@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any, Callable
+
+logger = logging.getLogger("mirmidown.events")
 
 
 class EventSignal:
@@ -29,5 +32,6 @@ class EventSignal:
         for cb in listeners:
             try:
                 cb(*args, **kwargs)
-            except Exception:
+            except Exception as exc:
+                logger.debug("Erro em listener EventSignal: %s", exc)
                 continue
