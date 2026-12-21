@@ -8,7 +8,7 @@
   <meta name="keywords" content="Mirmidown IPTV, player IPTV Windows, IPTV open source, libmpv, WebView2, M3U, M3U8, Xtream Codes, IPTV portátil, Timeshift, PiP" />
   <meta name="author" content="Diego Mendes (diegobfr07)" />
   <meta name="robots" content="index, follow" />
-  <meta name="theme-color" content="#07050A" />
+  <meta name="theme-color" content="#070508" />
   <link rel="canonical" href="https://diegobfr07.github.io/MirmidownIPTV/" />
   <link rel="icon" type="image/x-icon" href="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/mirmidown.ico" />
 
@@ -50,83 +50,165 @@
 
   <style>
     :root {
-      --bg: #07050a;
-      --surface: rgba(20, 14, 30, 0.72);
-      --border: rgba(168, 85, 247, 0.24);
-      --text: #f5f3ff;
-      --muted: #b8adc9;
-      --accent: #7c3aed;
-      --accent-bright: #a855f7;
+      --bg: #070508;
+      --surface: rgba(18, 12, 16, 0.72);
+      --surface-strong: rgba(24, 15, 20, 0.84);
+      --border: rgba(249, 115, 22, 0.22);
+      --border-hover: rgba(245, 158, 11, 0.56);
+      --text: #faf5f2;
+      --muted: #c8b8b2;
+      --crimson: #dc2626;
+      --orange: #f97316;
+      --gold: #f59e0b;
       --green: #10b981;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    html {
+      color-scheme: dark;
+      background-color: var(--bg);
+    }
+
     body {
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       background:
-        radial-gradient(circle at 18% 12%, rgba(124, 58, 237, 0.28), transparent 40%),
-        radial-gradient(circle at 82% 8%, rgba(168, 85, 247, 0.18), transparent 36%),
-        radial-gradient(circle at 50% 95%, rgba(76, 29, 149, 0.2), transparent 44%),
-        var(--bg);
+        radial-gradient(circle at 16% 12%, rgba(220, 38, 38, 0.22), transparent 40%),
+        radial-gradient(circle at 84% 10%, rgba(249, 115, 22, 0.16), transparent 36%),
+        radial-gradient(circle at 50% 94%, rgba(245, 158, 11, 0.12), transparent 46%),
+        linear-gradient(180deg, #090507 0%, #070508 55%, #050305 100%);
       color: var(--text);
       min-height: 100vh;
       line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      display: block;
     }
 
     .container {
-      max-width: 1040px;
+      position: relative;
+      z-index: 1;
+      max-width: 1060px;
       margin: 0 auto;
-      padding: 48px 20px 64px;
+      padding: 48px 20px 84px;
     }
 
     .hero {
+      position: relative;
       text-align: center;
-      padding: 48px 28px;
+      padding: 52px 28px 46px;
       border-radius: 24px;
       background: var(--surface);
       border: 1px solid var(--border);
       backdrop-filter: blur(18px);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(168, 85, 247, 0.08) inset;
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow:
+        0 28px 72px rgba(0, 0, 0, 0.62),
+        0 0 0 1px rgba(245, 158, 11, 0.08) inset,
+        0 0 60px rgba(220, 38, 38, 0.08);
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 0%, rgba(249, 115, 22, 0.15), transparent 58%);
+      pointer-events: none;
+    }
+
+    .hero > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .logo-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+
+    .logo-wrap::before {
+      content: "";
+      position: absolute;
+      width: 158px;
+      height: 158px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(249, 115, 22, 0.42) 0%,
+        rgba(220, 38, 38, 0.22) 45%,
+        transparent 72%
+      );
+      filter: blur(12px);
+      animation: logoPulse 4.2s ease-in-out infinite;
+      pointer-events: none;
     }
 
     .logo {
-      width: 132px;
-      height: 132px;
+      position: relative;
+      width: 136px;
+      height: 136px;
       object-fit: contain;
-      filter: drop-shadow(0 0 26px rgba(168, 85, 247, 0.48));
-      margin-bottom: 18px;
+      filter: drop-shadow(0 0 24px rgba(249, 115, 22, 0.48)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.7));
+    }
+
+    @keyframes logoPulse {
+      0%, 100% {
+        opacity: 0.65;
+        transform: scale(0.95);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.08);
+      }
     }
 
     .badge {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      color: #e9d5ff;
-      background: rgba(124, 58, 237, 0.22);
-      border: 1px solid rgba(168, 85, 247, 0.35);
-      padding: 6px 14px;
+      font-size: 12.5px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+      color: #fde68a;
+      background: rgba(220, 38, 38, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      padding: 6px 15px;
       border-radius: 999px;
       margin-bottom: 18px;
+      box-shadow: 0 0 24px rgba(249, 115, 22, 0.14);
     }
 
     h1 {
-      font-size: clamp(2rem, 4.5vw, 3.1rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
+      font-size: clamp(2.1rem, 4.8vw, 3.25rem);
+      font-weight: 850;
+      letter-spacing: -0.025em;
       margin-bottom: 14px;
-      background: linear-gradient(135deg, #ffffff 30%, #d8b4fe 100%);
+      background: linear-gradient(135deg, #ffffff 22%, #fde68a 62%, #fb923c 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
 
     .subtitle {
-      max-width: 680px;
+      max-width: 690px;
       margin: 0 auto 30px;
       font-size: 1.06rem;
       color: var(--muted);
+    }
+
+    .subtitle strong {
+      color: #fff7ed;
     }
 
     .actions {
@@ -138,63 +220,149 @@
     }
 
     .btn {
+      position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 13px 22px;
+      padding: 13px 23px;
       border-radius: 12px;
       font-size: 0.96rem;
-      font-weight: 650;
+      font-weight: 700;
       text-decoration: none;
-      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+      overflow: hidden;
+      transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
     }
 
-    .btn:hover { transform: translateY(-2px); }
+    .btn::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 65%;
+      height: 100%;
+      background: linear-gradient(110deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+      transform: skewX(-18deg);
+      pointer-events: none;
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+    }
+
+    .btn:hover::after {
+      left: 145%;
+      transition: left 0.65s ease;
+    }
 
     .btn-primary {
       color: #fff;
-      background: linear-gradient(135deg, var(--accent), var(--accent-bright));
-      box-shadow: 0 10px 26px rgba(124, 58, 237, 0.42);
+      background: linear-gradient(135deg, var(--crimson) 0%, var(--orange) 58%, var(--gold) 100%);
+      box-shadow: 0 12px 28px rgba(220, 38, 38, 0.4), 0 0 22px rgba(249, 115, 22, 0.22);
+      border: 1px solid rgba(253, 224, 71, 0.35);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 16px 36px rgba(249, 115, 22, 0.5), 0 0 28px rgba(245, 158, 11, 0.35);
     }
 
     .btn-secondary {
-      color: var(--text);
-      background: rgba(168, 85, 247, 0.14);
-      border: 1px solid rgba(168, 85, 247, 0.36);
+      color: #fff7ed;
+      background: rgba(249, 115, 22, 0.14);
+      border: 1px solid rgba(249, 115, 22, 0.44);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(249, 115, 22, 0.24);
+      border-color: rgba(245, 158, 11, 0.72);
+      box-shadow: 0 10px 24px rgba(249, 115, 22, 0.2);
     }
 
     .btn-ghost {
-      color: #e9d5ff;
-      background: transparent;
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fed7aa;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(253, 224, 71, 0.42);
     }
 
     .meta-note {
-      font-size: 0.86rem;
+      font-size: 0.87rem;
       color: var(--muted);
     }
 
-    .meta-note a { color: #d8b4fe; }
+    .meta-note a {
+      color: #fdba74;
+    }
+
+    .meta-note code,
+    .card code {
+      color: #fde68a;
+      background: rgba(249, 115, 22, 0.12);
+      border: 1px solid rgba(249, 115, 22, 0.2);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 0.86em;
+    }
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
       gap: 18px;
       margin-top: 30px;
     }
 
     .card {
+      position: relative;
+      --mx: 50%;
+      --my: 50%;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 22px;
+      padding: 24px;
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      overflow: hidden;
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        340px circle at var(--mx) var(--my),
+        rgba(249, 115, 22, 0.2),
+        rgba(220, 38, 38, 0.08) 38%,
+        transparent 70%
+      );
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hover);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), 0 0 24px rgba(249, 115, 22, 0.14);
+    }
+
+    .card:hover::before {
+      opacity: 1;
+    }
+
+    .card > * {
+      position: relative;
+      z-index: 1;
     }
 
     .card h2 {
-      font-size: 1.06rem;
+      font-size: 1.07rem;
+      font-weight: 700;
       margin-bottom: 8px;
-      color: #f3e8ff;
+      color: #ffedd5;
     }
 
     .card p {
@@ -204,14 +372,18 @@
 
     .verify {
       margin-top: 30px;
-      padding: 22px 24px;
+      padding: 24px;
       border-radius: 18px;
-      background: var(--surface);
+      background: var(--surface-strong);
       border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
     }
 
     .verify h2 {
-      font-size: 1.05rem;
+      font-size: 1.06rem;
+      color: #ffedd5;
       margin-bottom: 8px;
     }
 
@@ -225,17 +397,17 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 8px 10px 8px 14px;
+      padding: 9px 10px 9px 14px;
       border-radius: 10px;
-      background: rgba(7, 5, 10, 0.86);
-      border: 1px solid rgba(168, 85, 247, 0.2);
+      background: rgba(5, 3, 5, 0.9);
+      border: 1px solid rgba(249, 115, 22, 0.24);
     }
 
     pre {
       margin: 0;
       flex: 1;
       min-width: 0;
-      color: #e9d5ff;
+      color: #fde68a;
       white-space: pre;
       overflow-x: auto;
       font-size: 0.84rem;
@@ -244,36 +416,144 @@
     pre code {
       white-space: pre;
       font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+      background: none;
+      border: none;
+      padding: 0;
+      color: inherit;
     }
 
     .btn-copy {
       flex-shrink: 0;
       padding: 6px 12px;
       border-radius: 8px;
-      border: 1px solid rgba(168, 85, 247, 0.38);
-      background: rgba(124, 58, 237, 0.2);
-      color: #f3e8ff;
+      border: 1px solid rgba(249, 115, 22, 0.44);
+      background: rgba(249, 115, 22, 0.16);
+      color: #ffedd5;
       font-size: 0.78rem;
-      font-weight: 600;
+      font-weight: 650;
       cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
     .btn-copy:hover {
-      background: rgba(124, 58, 237, 0.38);
+      background: rgba(249, 115, 22, 0.34);
+      border-color: rgba(245, 158, 11, 0.72);
     }
 
     .btn-copy.copied {
       background: rgba(16, 185, 129, 0.24);
-      border-color: rgba(16, 185, 129, 0.55);
+      border-color: rgba(16, 185, 129, 0.6);
       color: #d1fae5;
+    }
+
+    #fx-toggle {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(249, 115, 22, 0.34);
+      background: rgba(14, 9, 12, 0.76);
+      color: #ffedd5;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 650;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    #fx-toggle:hover {
+      transform: translateY(-1px);
+      border-color: rgba(245, 158, 11, 0.72);
+      background: rgba(28, 16, 20, 0.9);
+    }
+
+    #fx-toggle .fx-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9ca3af;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    #fx-toggle[data-mode="christmas"] .fx-dot {
+      background: #e0f2fe;
+      box-shadow: 0 0 8px rgba(186, 230, 253, 0.9);
+    }
+
+    #fx-toggle[data-mode="embers"] .fx-dot {
+      background: #fb923c;
+      box-shadow: 0 0 10px rgba(249, 115, 22, 0.95);
+    }
+
+    footer {
+      text-align: center;
+      margin-top: 42px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    footer a {
+      color: #fdba74;
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 28px 14px 76px;
+      }
+
+      .hero {
+        padding: 36px 18px 32px;
+      }
+
+      .cmd-row {
+        gap: 8px;
+      }
+
+      #fx-toggle {
+        right: 12px;
+        bottom: 12px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .logo-wrap::before {
+        animation: none;
+      }
+
+      .btn::after {
+        display: none;
+      }
+
+      .card,
+      .btn {
+        transition: none;
+      }
     }
 
     @media print {
       body {
-        background: #07050a;
+        background: #070508;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+      }
+
+      #fx-canvas,
+      #fx-toggle,
+      .btn-copy {
+        display: none !important;
       }
 
       .hero,
@@ -282,31 +562,21 @@
         break-inside: avoid;
         page-break-inside: avoid;
       }
-
-      .btn-copy {
-        display: none;
-      }
     }
-
-    footer {
-      text-align: center;
-      margin-top: 40px;
-      color: var(--muted);
-      font-size: 0.88rem;
-    }
-
-    footer a { color: #d8b4fe; text-decoration: none; }
-    footer a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
   <main class="container">
     <section class="hero">
-      <img
-        class="logo"
-        src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
-        alt="Logo Mirmidown IPTV"
-      />
+      <div class="logo-wrap">
+        <img
+          class="logo"
+          src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
+          alt="Logo Mirmidown IPTV"
+        />
+      </div>
       <div>
         <span class="badge">Release v2.0.0 · Windows 10/11 (x64) · MIT Open Source</span>
       </div>
@@ -385,8 +655,19 @@
       </p>
     </footer>
   </main>
+
+  <button type="button" id="fx-toggle" data-mode="christmas" aria-label="Alternar efeito de fundo">
+    <span class="fx-dot" aria-hidden="true"></span>
+    <span id="fx-label">Efeito: Neve</span>
+  </button>
+
   <script>
+    const DEFAULT_MODE = "christmas"; // "christmas" | "embers" | "off"
+    const MOUSE_RADIUS = 140;
+    const STORAGE_KEY = "mirmidown_fx_mode";
+
     (function () {
+      // --- Botoes de copiar comandos PowerShell ---
       function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
           return navigator.clipboard.writeText(text);
@@ -408,8 +689,7 @@
         });
       }
 
-      var buttons = document.querySelectorAll(".btn-copy");
-      buttons.forEach(function (btn) {
+      document.querySelectorAll(".btn-copy").forEach(function (btn) {
         var timer = null;
         btn.addEventListener("click", function () {
           var cmd = btn.getAttribute("data-copy") || "";
@@ -425,6 +705,315 @@
           });
         });
       });
+
+      // --- Spotlight radial nos cards ---
+      var cards = document.querySelectorAll(".card");
+      cards.forEach(function (card) {
+        card.addEventListener("mousemove", function (e) {
+          var rect = card.getBoundingClientRect();
+          card.style.setProperty("--mx", (e.clientX - rect.left) + "px");
+          card.style.setProperty("--my", (e.clientY - rect.top) + "px");
+        });
+      });
+
+      // --- Fundo interativo em <canvas> com fisica de repulsao ---
+      var canvas = document.getElementById("fx-canvas");
+      var ctx = canvas ? canvas.getContext("2d") : null;
+      var toggleBtn = document.getElementById("fx-toggle");
+      var toggleLabel = document.getElementById("fx-label");
+      if (!canvas || !ctx || !toggleBtn || !toggleLabel) return;
+
+      var MODES = ["christmas", "embers", "off"];
+      var MODE_LABELS = {
+        christmas: "Efeito: Neve",
+        embers: "Efeito: Brasas",
+        off: "Efeito: Off"
+      };
+
+      var prefersReduced = Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+
+      function loadInitialMode() {
+        try {
+          var saved = window.localStorage.getItem(STORAGE_KEY);
+          if (saved && MODES.indexOf(saved) !== -1) return saved;
+        } catch (_err) {
+          // localStorage pode estar bloqueado
+        }
+        return prefersReduced ? "off" : DEFAULT_MODE;
+      }
+
+      var mode = loadInitialMode();
+      var width = 0;
+      var height = 0;
+      var dpr = 1;
+      var particles = [];
+      var rafId = null;
+      var lastTs = 0;
+
+      var pointer = {
+        x: -9999,
+        y: -9999,
+        vx: 0,
+        vy: 0,
+        active: false
+      };
+
+      function getTargetCount() {
+        var area = width * height;
+        var base = mode === "christmas" ? Math.round(area / 12000) : Math.round(area / 15500);
+        if (width < 640) {
+          return Math.max(24, Math.min(60, Math.round(base * 0.72)));
+        }
+        return Math.max(48, Math.min(145, base));
+      }
+
+      function createParticle(randomY) {
+        var layer = Math.random(); // 0 = fundo, 1 = frente
+        if (mode === "christmas") {
+          var r = 1.1 + layer * 3.1;
+          return {
+            x: Math.random() * width,
+            y: randomY ? Math.random() * height : -12 - Math.random() * 40,
+            vx: 0,
+            vy: 0,
+            baseVy: 0.45 + layer * 1.15,
+            radius: r,
+            alpha: 0.25 + layer * 0.62,
+            swayAmp: 0.25 + layer * 0.65,
+            swaySpeed: 0.0008 + Math.random() * 0.0012,
+            phase: Math.random() * Math.PI * 2,
+            hue: layer > 0.75 ? "230, 244, 255" : "255, 255, 255"
+          };
+        }
+        // Modo embers (brasas neon em vermelho/laranja/dourado)
+        var palette = [
+          "251, 146, 60",
+          "249, 115, 22",
+          "245, 158, 11",
+          "239, 68, 68",
+          "253, 224, 71"
+        ];
+        return {
+          x: Math.random() * width,
+          y: randomY ? Math.random() * height : height + 10 + Math.random() * 40,
+          vx: 0,
+          vy: 0,
+          baseVy: -(0.55 + layer * 1.55),
+          radius: 1.0 + layer * 2.4,
+          alpha: 0.35 + layer * 0.6,
+          swayAmp: 0.35 + layer * 0.75,
+          swaySpeed: 0.0012 + Math.random() * 0.0018,
+          phase: Math.random() * Math.PI * 2,
+          flickerSpeed: 0.003 + Math.random() * 0.004,
+          hue: palette[Math.floor(Math.random() * palette.length)]
+        };
+      }
+
+      function rebuildParticles() {
+        particles = [];
+        if (mode === "off") return;
+        var count = getTargetCount();
+        for (var i = 0; i < count; i++) {
+          particles.push(createParticle(true));
+        }
+      }
+
+      function resizeCanvas() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(width * dpr));
+        canvas.height = Math.max(1, Math.floor(height * dpr));
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (mode !== "off") {
+          rebuildParticles();
+        }
+      }
+
+      function updateToggleUI() {
+        toggleBtn.setAttribute("data-mode", mode);
+        toggleLabel.textContent = MODE_LABELS[mode];
+      }
+
+      function stopLoop() {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        lastTs = 0;
+      }
+
+      function clearCanvas() {
+        ctx.clearRect(0, 0, width, height);
+      }
+
+      function step(ts) {
+        if (mode === "off" || document.hidden) {
+          rafId = null;
+          return;
+        }
+        var dt = lastTs ? Math.min(34, ts - lastTs) : 16.67;
+        var scale = dt / 16.67;
+        lastTs = ts;
+
+        ctx.clearRect(0, 0, width, height);
+
+        var r2 = MOUSE_RADIUS * MOUSE_RADIUS;
+        for (var i = 0; i < particles.length; i++) {
+          var p = particles[i];
+
+          // Balanco natural
+          var sway = Math.sin(ts * p.swaySpeed + p.phase) * p.swayAmp;
+
+          // Repulsao do cursor ("limpar" a neve ou desviar brasas)
+          if (pointer.active) {
+            var dx = p.x - pointer.x;
+            var dy = p.y - pointer.y;
+            var distSq = dx * dx + dy * dy;
+            if (distSq < r2 && distSq > 0.001) {
+              var dist = Math.sqrt(distSq);
+              var force = (1 - dist / MOUSE_RADIUS);
+              var push = force * force * 2.15 * scale;
+              var nx = dx / dist;
+              var ny = dy / dist;
+              p.vx += nx * push + pointer.vx * force * 0.04;
+              p.vy += ny * push + pointer.vy * force * 0.04;
+            }
+          }
+
+          // Amortecimento suave (damping) para retornar ao movimento natural
+          p.vx *= Math.pow(0.92, scale);
+          p.vy *= Math.pow(0.92, scale);
+
+          p.x += (sway + p.vx) * scale;
+          p.y += (p.baseVy + p.vy) * scale;
+
+          // Reposicionamento nas bordas
+          if (mode === "christmas") {
+            if (p.y > height + 14) {
+              particles[i] = createParticle(false);
+              continue;
+            }
+            if (p.x < -16) p.x = width + 14;
+            if (p.x > width + 16) p.x = -14;
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(" + p.hue + ", " + p.alpha.toFixed(3) + ")";
+            ctx.fill();
+          } else {
+            if (p.y < -18) {
+              particles[i] = createParticle(false);
+              continue;
+            }
+            if (p.x < -18) p.x = width + 14;
+            if (p.x > width + 18) p.x = -14;
+
+            var flicker = 0.65 + 0.35 * Math.sin(ts * p.flickerSpeed + p.phase);
+            var a = Math.max(0.12, Math.min(1, p.alpha * flicker));
+
+            var grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius * 3.1);
+            grad.addColorStop(0, "rgba(" + p.hue + ", " + a.toFixed(3) + ")");
+            grad.addColorStop(0.45, "rgba(" + p.hue + ", " + (a * 0.42).toFixed(3) + ")");
+            grad.addColorStop(1, "rgba(" + p.hue + ", 0)");
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius * 3.1, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+          }
+        }
+
+        // Decaimento da velocidade instantanea do cursor
+        pointer.vx *= 0.78;
+        pointer.vy *= 0.78;
+
+        rafId = requestAnimationFrame(step);
+      }
+
+      function startLoop() {
+        if (mode === "off" || document.hidden || rafId !== null) return;
+        lastTs = 0;
+        rafId = requestAnimationFrame(step);
+      }
+
+      function setMode(nextMode, persist) {
+        mode = nextMode;
+        updateToggleUI();
+        if (persist) {
+          try {
+            window.localStorage.setItem(STORAGE_KEY, mode);
+          } catch (_err) {
+            // ignora se bloqueado
+          }
+        }
+        stopLoop();
+        if (mode === "off") {
+          particles = [];
+          clearCanvas();
+        } else {
+          rebuildParticles();
+          startLoop();
+        }
+      }
+
+      toggleBtn.addEventListener("click", function () {
+        var idx = MODES.indexOf(mode);
+        var next = MODES[(idx + 1) % MODES.length];
+        setMode(next, true);
+      });
+
+      function updatePointer(x, y) {
+        if (pointer.active) {
+          pointer.vx = Math.max(-28, Math.min(28, x - pointer.x));
+          pointer.vy = Math.max(-28, Math.min(28, y - pointer.y));
+        }
+        pointer.x = x;
+        pointer.y = y;
+        pointer.active = true;
+      }
+
+      window.addEventListener("mousemove", function (e) {
+        updatePointer(e.clientX, e.clientY);
+      }, { passive: true });
+
+      window.addEventListener("mouseleave", function () {
+        pointer.active = false;
+        pointer.vx = 0;
+        pointer.vy = 0;
+      });
+
+      window.addEventListener("touchmove", function (e) {
+        if (e.touches && e.touches.length > 0) {
+          updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      window.addEventListener("touchend", function () {
+        pointer.active = false;
+        pointer.vx = 0;
+        pointer.vy = 0;
+      }, { passive: true });
+
+      window.addEventListener("resize", resizeCanvas);
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) {
+          stopLoop();
+        } else if (mode !== "off") {
+          startLoop();
+        }
+      });
+
+      updateToggleUI();
+      resizeCanvas();
+      if (mode !== "off") {
+        startLoop();
+      }
     })();
   </script>
 </body>
