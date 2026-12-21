@@ -12,7 +12,7 @@ from typing import Iterator
 
 logger = logging.getLogger("mirmidown.database")
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def normalize_search_text(value: object) -> str:
@@ -32,6 +32,18 @@ def tokenize_search_query(query: object) -> list[str]:
     if not norm:
         return []
     return [tok for tok in norm.split() if tok]
+
+
+def build_media_search_norm(
+    title: object,
+    category: object,
+    series_title: object = None,
+) -> str:
+    """Constroi texto pre-normalizado (sem acentos, minusculo) para media_items.search_norm."""
+    parts = [str(title or ""), str(category or "")]
+    if series_title:
+        parts.append(str(series_title))
+    return normalize_search_text(" ".join(parts))
 
 
 def sqlite_search_match(haystack: object, query_norm: object) -> int:
@@ -94,12 +106,12 @@ CREATE TABLE IF NOT EXISTS media_items (
     year INTEGER,
     duration_seconds INTEGER,
     extra_metadata TEXT NOT NULL DEFAULT '{}',
+    search_norm TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_source_type ON media_items(source_id, media_type);
-CREATE INDEX IF NOT EXISTS idx_media_source_cat ON media_items(source_id, media_type, category);
 CREATE INDEX IF NOT EXISTS idx_media_source_type_cat ON media_items(source_id, media_type, category);
 CREATE INDEX IF NOT EXISTS idx_media_source_type_series ON media_items(source_id, media_type, series_title);
 CREATE INDEX IF NOT EXISTS idx_media_series ON media_items(source_id, media_type, series_title, season_number, episode_number);
@@ -290,11 +302,40 @@ class Database:
             ("cast_text", "TEXT"),
             ("metadata_checked_at", "TEXT"),
             ("thumb_cached", "INTEGER NOT NULL DEFAULT 0"),
+            ("search_norm", "TEXT NOT NULL DEFAULT ''"),
         ]
         for col_name, col_type in migrations:
             if col_name not in existing_cols:
                 self._conn.execute(f"ALTER TABLE media_items ADD COLUMN {col_name} {col_type}")
 
+        # B-06: remove indice duplicado legado em bancos existentes
+        self._conn.execute("DROP INDEX IF EXISTS idx_media_source_cat")
+
+        # M-05: backfill nao-destrutivo de search_norm para registros legados
+        needs_backfill = self._conn.execute(
+            """
+            SELECT 1 FROM media_items
+            WHERE search_norm = ''
+              AND (COALESCE(title, '') != '' OR COALESCE(category, '') != '')
+            LIMIT 1
+            """
+        ).fetchone()
+        if needs_backfill is not None:
+            self._conn.execute(
+                """
+                UPDATE media_items
+                SET search_norm = norm_text(
+                    COALESCE(title, '') || ' ' || COALESCE(category, '') ||
+                    CASE WHEN COALESCE(series_title, '') != '' THEN ' ' || series_title ELSE '' END
+                )
+                WHERE search_norm = ''
+                """
+            )
+
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_media_source_type_search "
+            "ON media_items(source_id, media_type, search_norm)"
+        )
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_media_source_thumb_cached "
             "ON media_items(source_id, thumb_cached, id)"

@@ -102,9 +102,9 @@ def test_01_schema_v4_migration_preserves_existing_sources(tmp_path: Path) -> No
 
     db = Database(db_path)
     try:
-        assert SCHEMA_VERSION == 4
+        assert SCHEMA_VERSION >= 4
         ver = db.query_one("SELECT value FROM schema_meta WHERE key = 'version'")
-        assert ver is not None and ver["value"] == "4"
+        assert ver is not None and ver["value"] == str(SCHEMA_VERSION)
         cols = {r["name"] for r in db.query_all("PRAGMA table_info(sources)")}
         for required in (
             "detected_format",
