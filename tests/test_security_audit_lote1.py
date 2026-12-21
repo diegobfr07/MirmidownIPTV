@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import io
+import logging
 import re
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ from PIL import Image
 from app.core.config import USER_AGENT
 from app.core.credentials import MemoryCredentialStore
 from app.core.database import Database
-from app.core.logging_config import sanitize_log_text
+from app.core.logging_config import _SanitizingFilter, sanitize_log_text
 from app.core.net_guard import is_safe_media_fetch_url
 from app.desktop.local_server import LocalAssetServer, encode_thumb_url
 from app.models.entities import MediaItem, MediaType, SourceType
@@ -422,3 +423,113 @@ def test_lote1_b01_is_safe_img_src_blocks_protocol_relative() -> None:
             assert not pattern.search(u.strip()), f"Deveria bloquear {u!r}"
         for u in allowed:
             assert pattern.search(u.strip()), f"Deveria permitir {u!r}"
+
+
+def _make_memory_logger(name: str) -> tuple[logging.Logger, io.StringIO, io.StringIO]:
+    log = logging.getLogger(name)
+    log.handlers.clear()
+    log.setLevel(logging.DEBUG)
+    log.propagate = False
+    filt = _SanitizingFilter()
+    fmt = logging.Formatter("%(levelname)s | %(message)s")
+    buf1 = io.StringIO()
+    buf2 = io.StringIO()
+    for buf in (buf1, buf2):
+        h = logging.StreamHandler(buf)
+        h.setFormatter(fmt)
+        h.addFilter(filt)
+        log.addHandler(h)
+    return log, buf1, buf2
+
+
+def test_sanitizing_filter_all_7_scenarios() -> None:
+    log, buf1, buf2 = _make_memory_logger("mirmidown.test.sanitize_filter")
+    try:
+        # 1. URL Xtream completa passada diretamente ao logger
+        log.info("http://panel.test:8080/live/usr1/FullLiveSecret/101.ts")
+        log.info("Abrindo %s", "http://panel.test:8080/usr1/FullShortSecret/102.m3u8")
+
+        # 2. URL dividida entre record.msg e record.args
+        log.info("URL: %s/xtuser/SenHa123/1001.ts", "http://host:8080")
+        log.info("Auth: http://user:SplitUserPass@%s/stream/a.ts", "host:8080")
+
+        # 3. Senhas em /live/, /movie/, /series/ e rotas curtas (com e sem extensao)
+        log.info("Live: %s/live/u/LivePwd/1.ts", "http://srv:8080")
+        log.info("Movie: %s/movie/u/MoviePwd/2.mp4", "http://srv:8080")
+        log.info("Series: %s/series/u/SeriesPwd/3.mkv", "http://srv:8080")
+        log.info("ShortNoExt: %s/u/ShortNoExtPwd/4444", "http://srv:8080")
+
+        # 4. Userinfo e query params (incluindo %20 para validar idempotencia entre 2 handlers)
+        log.info("Userinfo: http://alice:AlicePass@panel.test/lista%20vip.m3u")
+        log.info("Query: %s/get.php?username=alice&password=QueryPwd&token=TokPwd&name=meu%%20canal", "http://panel.test")
+
+        # 5. Mensagens sem URLs permanecem inalteradas
+        log.info("Sincronizacao concluida com sucesso em modo local.")
+
+        # 6. Argumentos de formatacao nao relacionados a credenciais (%s, %d, %.2f)
+        log.info("Canal %s id=%d dur=%.2fs", "Globo HD", 42, 12.5)
+
+        # 7. Excecoes e logs com traceback (logger.exception e exc_info=True)
+        exc_secret_url = "http://panel.test:8080/xtuser/" + "ExcTbPwd" + "/999.ts"
+        try:
+            raise RuntimeError(f"Erro ao conectar em {exc_secret_url}")
+        except RuntimeError:
+            log.exception("Falha ao abrir %s/xtuser/ExcMsgPwd/999.ts", "http://panel.test:8080")
+
+        exc_token_url = "http://panel.test/api?token=" + "ExcInfoTok"
+        try:
+            raise ValueError(f"Token invalido: {exc_token_url}")
+        except ValueError:
+            log.error("Erro HTTP", exc_info=True)
+
+        # Fallback seguro caso formatacao falhe (mismatch de placeholders): filtro nao lanca excecao
+        bad_record = logging.LogRecord(
+            name=log.name,
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="Mensagem com %s e %s",
+            args=("http://srv:8080/u/BadFmtPwd/1.ts",),
+            exc_info=None,
+        )
+        assert _SanitizingFilter().filter(bad_record) is True
+        assert "BadFmtPwd" not in bad_record.args[0]
+
+        out1 = buf1.getvalue()
+        out2 = buf2.getvalue()
+        assert out1 == out2
+
+        for secret in (
+            "FullLiveSecret",
+            "FullShortSecret",
+            "SenHa123",
+            "SplitUserPass",
+            "LivePwd",
+            "MoviePwd",
+            "SeriesPwd",
+            "ShortNoExtPwd",
+            "AlicePass",
+            "QueryPwd",
+            "TokPwd",
+            "ExcTbPwd",
+            "ExcMsgPwd",
+            "ExcInfoTok",
+            "BadFmtPwd",
+        ):
+            assert secret not in out1, f"Credencial vazou no log: {secret}\n{out1}"
+
+        assert "INFO | Sincronizacao concluida com sucesso em modo local." in out1
+        assert "INFO | Canal Globo HD id=42 dur=12.50s" in out1
+        assert "http://host:8080/xtuser/***/1001.ts" in out1
+        assert "http://user:***@host:8080/stream/a.ts" in out1
+        assert "http://srv:8080/live/u/***/1.ts" in out1
+        assert "http://srv:8080/movie/u/***/2.mp4" in out1
+        assert "http://srv:8080/series/u/***/3.mkv" in out1
+        assert "http://srv:8080/u/***/4444" in out1
+        assert "http://alice:***@panel.test/lista%20vip.m3u" in out1
+        assert "password=***&token=***" in out1
+        assert "Traceback (most recent call last):" in out1
+        assert "RuntimeError: Erro ao conectar em http://panel.test:8080/xtuser/***/999.ts" in out1
+        assert "ValueError: Token invalido: http://panel.test/api?token=***" in out1
+    finally:
+        log.handlers.clear()

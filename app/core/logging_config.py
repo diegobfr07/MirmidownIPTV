@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import traceback
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -33,19 +34,32 @@ def sanitize_log_text(text: str) -> str:
 
 class _SanitizingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = sanitize_log_text(record.msg)
-        if record.args:
-            if isinstance(record.args, tuple):
-                record.args = tuple(
-                    sanitize_log_text(arg) if isinstance(arg, str) else arg
-                    for arg in record.args
-                )
-            elif isinstance(record.args, dict):
-                record.args = {
-                    k: sanitize_log_text(v) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
+        try:
+            rendered = record.getMessage()
+            record.msg = sanitize_log_text(rendered)
+            record.args = ()
+        except Exception:
+            if isinstance(record.msg, str):
+                record.msg = sanitize_log_text(record.msg)
+            if record.args:
+                if isinstance(record.args, tuple):
+                    record.args = tuple(
+                        sanitize_log_text(arg) if isinstance(arg, str) else arg
+                        for arg in record.args
+                    )
+                elif isinstance(record.args, dict):
+                    record.args = {
+                        k: sanitize_log_text(v) if isinstance(v, str) else v
+                        for k, v in record.args.items()
+                    }
+        if isinstance(record.exc_text, str) and record.exc_text:
+            record.exc_text = sanitize_log_text(record.exc_text)
+        elif isinstance(record.exc_info, tuple) and len(record.exc_info) == 3 and record.exc_info[0] is not None:
+            try:
+                formatted_exc = "".join(traceback.format_exception(*record.exc_info)).rstrip("\n")
+                record.exc_text = sanitize_log_text(formatted_exc)
+            except Exception:
+                pass
         return True
 
 
