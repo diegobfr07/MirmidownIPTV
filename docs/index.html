@@ -93,6 +93,89 @@
       display: block;
     }
 
+    #toy-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 20;
+      overflow: hidden;
+    }
+
+    #toy-pendant {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      pointer-events: none;
+      opacity: 0;
+      transform-origin: 0 0;
+      transition: opacity 0.22s ease;
+      will-change: transform, opacity;
+    }
+
+    #toy-pendant.visible {
+      opacity: 1;
+    }
+
+    #toy-pendant .toy-string {
+      position: absolute;
+      left: -0.75px;
+      top: 0;
+      width: 1.5px;
+      height: 24px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(253, 224, 71, 0.22), rgba(249, 115, 22, 0.85));
+      box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
+    }
+
+    #toy-pendant .toy-logo {
+      position: absolute;
+      left: -20px;
+      top: 22px;
+      width: 40px;
+      height: 40px;
+      object-fit: cover;
+      border-radius: 11px;
+      border: 1px solid rgba(245, 158, 11, 0.62);
+      background: rgba(12, 8, 11, 0.86);
+      box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.62),
+        0 0 16px rgba(249, 115, 22, 0.42);
+    }
+
+    .toy-item {
+      position: fixed;
+      left: 0;
+      top: 0;
+      font-size: 26px;
+      line-height: 1;
+      user-select: none;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transform-origin: center center;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+      transition: opacity 0.16s ease;
+    }
+
+    .toy-item.dashing {
+      opacity: 0;
+    }
+
+    .toy-item.toy-flag {
+      filter: drop-shadow(0 4px 12px rgba(245, 158, 11, 0.28));
+    }
+
+    .toy-item.toy-flag.attached {
+      z-index: 21;
+    }
+
+    .toy-item.toy-flee {
+      filter: drop-shadow(0 4px 12px rgba(236, 72, 153, 0.26));
+    }
+
     .container {
       position: relative;
       z-index: 1;
@@ -446,11 +529,18 @@
       color: #d1fae5;
     }
 
-    #fx-toggle {
+    .fx-controls {
       position: fixed;
       right: 18px;
       bottom: 18px;
-      z-index: 20;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #fx-toggle,
+    #toy-toggle {
       display: inline-flex;
       align-items: center;
       gap: 7px;
@@ -469,13 +559,15 @@
       transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     }
 
-    #fx-toggle:hover {
+    #fx-toggle:hover,
+    #toy-toggle:hover {
       transform: translateY(-1px);
       border-color: rgba(245, 158, 11, 0.72);
       background: rgba(28, 16, 20, 0.9);
     }
 
-    #fx-toggle .fx-dot {
+    #fx-toggle .fx-dot,
+    #toy-toggle .fx-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
@@ -491,6 +583,11 @@
     #fx-toggle[data-mode="embers"] .fx-dot {
       background: #fb923c;
       box-shadow: 0 0 10px rgba(249, 115, 22, 0.95);
+    }
+
+    #toy-toggle[data-enabled="true"] .fx-dot {
+      background: #f59e0b;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.95);
     }
 
     footer {
@@ -522,9 +619,16 @@
         gap: 8px;
       }
 
-      #fx-toggle {
+      .fx-controls {
         right: 12px;
         bottom: 12px;
+      }
+    }
+
+    @media (max-width: 899px), (pointer: coarse) {
+      #toy-layer,
+      #toy-toggle {
+        display: none !important;
       }
     }
 
@@ -551,7 +655,10 @@
       }
 
       #fx-canvas,
+      #toy-layer,
+      .fx-controls,
       #fx-toggle,
+      #toy-toggle,
       .btn-copy {
         display: none !important;
       }
@@ -567,6 +674,7 @@
 </head>
 <body>
   <canvas id="fx-canvas" aria-hidden="true"></canvas>
+  <div id="toy-layer" aria-hidden="true"></div>
 
   <main class="container">
     <section class="hero">
@@ -656,15 +764,29 @@
     </footer>
   </main>
 
-  <button type="button" id="fx-toggle" data-mode="christmas" aria-label="Alternar efeito de fundo">
-    <span class="fx-dot" aria-hidden="true"></span>
-    <span id="fx-label">Efeito: Neve</span>
-  </button>
+  <div class="fx-controls">
+    <button type="button" id="toy-toggle" data-enabled="true" aria-label="Ativar ou desativar easter egg interativo">
+      <span class="fx-dot" aria-hidden="true"></span>
+      <span id="toy-label">Interação: On</span>
+    </button>
+    <button type="button" id="fx-toggle" data-mode="christmas" aria-label="Alternar efeito de fundo">
+      <span class="fx-dot" aria-hidden="true"></span>
+      <span id="fx-label">Efeito: Neve</span>
+    </button>
+  </div>
 
   <script>
     const DEFAULT_MODE = "christmas"; // "christmas" | "embers" | "off"
     const MOUSE_RADIUS = 140;
     const STORAGE_KEY = "mirmidown_fx_mode";
+
+    const DEFAULT_TOY_ENABLED = true;
+    const TOY_STORAGE_KEY = "mirmidown_toy_enabled";
+    const ATTRACT_RADIUS = 160;
+    const STICK_RADIUS = 36;
+    const DETACH_SPEED = 32;
+    const FLEE_RADIUS = 190;
+    const MIN_SAFE_DIST = 75;
 
     (function () {
       // --- Botoes de copiar comandos PowerShell ---
@@ -1014,6 +1136,524 @@
       if (mode !== "off") {
         startLoop();
       }
+    })();
+
+    (function () {
+      // --- Easter egg interativo (logo pendurada + bandeirinhas + fuga) ---
+      var toyLayer = document.getElementById("toy-layer");
+      var toyToggle = document.getElementById("toy-toggle");
+      var toyLabel = document.getElementById("toy-label");
+      var heroLogo = document.querySelector(".hero .logo");
+      if (!toyLayer || !toyToggle || !toyLabel || !heroLogo) return;
+
+      var prefersReduced = Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+      var finePointerQuery = window.matchMedia ? window.matchMedia("(pointer: fine)") : null;
+
+      function isDesktopEligible() {
+        var fine = finePointerQuery ? finePointerQuery.matches : true;
+        return fine && window.innerWidth >= 900;
+      }
+
+      function loadToyEnabled() {
+        try {
+          var saved = window.localStorage.getItem(TOY_STORAGE_KEY);
+          if (saved === "1" || saved === "true") return true;
+          if (saved === "0" || saved === "false") return false;
+        } catch (_err) {
+          // localStorage pode estar bloqueado
+        }
+        return prefersReduced ? false : DEFAULT_TOY_ENABLED;
+      }
+
+      var toyEnabled = loadToyEnabled();
+      var toyRunning = false;
+      var toyRafId = null;
+      var toyLastTs = 0;
+
+      var HANG_LENGTH = 42; // 22px de fio + metade do icone (20px)
+      var COOLDOWN_MS = 1500;
+      var EDGE_PAD = 28;
+      var FLAG_COUNT = 6;
+      var FLEE_EMOJIS = ["👩", "♀️", "🚺", "👩‍🦱", "👩", "👩‍🦱"];
+
+      var pointer = {
+        x: window.innerWidth * 0.5,
+        y: window.innerHeight * 0.5,
+        prevX: window.innerWidth * 0.5,
+        prevY: window.innerHeight * 0.5,
+        mvx: 0,
+        mvy: 0,
+        smoothSpeed: 0,
+        active: false
+      };
+
+      var pendulum = {
+        angle: 0,
+        vel: 0,
+        logoX: pointer.x,
+        logoY: pointer.y + HANG_LENGTH
+      };
+
+      var pendantEl = null;
+      var flags = [];
+      var fleers = [];
+
+      function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+      }
+
+      function randomRightHome(idx) {
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var minX = vw * 0.86;
+        var maxX = vw * 0.97;
+        var x = clamp(minX + Math.random() * (maxX - minX), EDGE_PAD, vw - EDGE_PAD);
+        var slotH = (vh * 0.76) / FLAG_COUNT;
+        var baseY = vh * 0.12 + slotH * idx + slotH * 0.5;
+        var y = clamp(baseY + (Math.random() - 0.5) * slotH * 0.65, EDGE_PAD, vh - EDGE_PAD);
+        return { x: x, y: y };
+      }
+
+      function randomLeftHome(idx) {
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var minX = vw * 0.03;
+        var maxX = vw * 0.14;
+        var x = clamp(minX + Math.random() * (maxX - minX), EDGE_PAD, vw - EDGE_PAD);
+        var slotH = (vh * 0.76) / FLEE_EMOJIS.length;
+        var baseY = vh * 0.12 + slotH * idx + slotH * 0.5;
+        var y = clamp(baseY + (Math.random() - 0.5) * slotH * 0.65, EDGE_PAD, vh - EDGE_PAD);
+        return { x: x, y: y };
+      }
+
+      function pickSafeTeleportPoint() {
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var safeMin = Math.max(FLEE_RADIUS * 1.45, 290);
+        for (var attempt = 0; attempt < 18; attempt++) {
+          var cx = EDGE_PAD + Math.random() * Math.max(10, vw - EDGE_PAD * 2);
+          var cy = EDGE_PAD + Math.random() * Math.max(10, vh - EDGE_PAD * 2);
+          var dMouse = Math.hypot(cx - pointer.x, cy - pointer.y);
+          var dLogo = Math.hypot(cx - pendulum.logoX, cy - pendulum.logoY);
+          if (Math.min(dMouse, dLogo) >= safeMin) {
+            return { x: cx, y: cy };
+          }
+        }
+        // Fallback: canto oposto ao cursor
+        var ox = pointer.x < vw * 0.5 ? vw - EDGE_PAD * 2.5 : EDGE_PAD * 2.5;
+        var oy = pointer.y < vh * 0.5 ? vh - EDGE_PAD * 2.5 : EDGE_PAD * 2.5;
+        return { x: ox, y: oy };
+      }
+
+      function buildToyDOM() {
+        toyLayer.innerHTML = "";
+        flags = [];
+        fleers = [];
+
+        // Logo pendurada no cursor
+        pendantEl = document.createElement("div");
+        pendantEl.id = "toy-pendant";
+
+        var stringEl = document.createElement("div");
+        stringEl.className = "toy-string";
+
+        var imgEl = document.createElement("img");
+        imgEl.className = "toy-logo";
+        imgEl.src = heroLogo.src;
+        imgEl.alt = "";
+        imgEl.decoding = "async";
+        imgEl.draggable = false;
+
+        pendantEl.appendChild(stringEl);
+        pendantEl.appendChild(imgEl);
+        toyLayer.appendChild(pendantEl);
+
+        // 6 bandeirinhas na direita (atracao magnetica + desgrudar puxando forte)
+        for (var i = 0; i < FLAG_COUNT; i++) {
+          var fHome = randomRightHome(i);
+          var fEl = document.createElement("span");
+          fEl.className = "toy-item toy-flag";
+          fEl.textContent = "🏳️‍🌈";
+          toyLayer.appendChild(fEl);
+          flags.push({
+            idx: i,
+            el: fEl,
+            x: fHome.x,
+            y: fHome.y,
+            vx: 0,
+            vy: 0,
+            homeX: fHome.x,
+            homeY: fHome.y,
+            phase: Math.random() * Math.PI * 2,
+            swaySpeed: 0.0014 + Math.random() * 0.0009,
+            state: "idle",
+            cooldownUntil: 0,
+            slotAngle: (i / FLAG_COUNT) * Math.PI * 2,
+            slotRadius: 24 + (i % 2) * 8
+          });
+        }
+
+        // 6 emojis femininos na esquerda (impossivel de encostar)
+        for (var j = 0; j < FLEE_EMOJIS.length; j++) {
+          var eHome = randomLeftHome(j);
+          var eEl = document.createElement("span");
+          eEl.className = "toy-item toy-flee";
+          eEl.textContent = FLEE_EMOJIS[j];
+          toyLayer.appendChild(eEl);
+          fleers.push({
+            idx: j,
+            el: eEl,
+            x: eHome.x,
+            y: eHome.y,
+            vx: 0,
+            vy: 0,
+            homeX: eHome.x,
+            homeY: eHome.y,
+            phase: Math.random() * Math.PI * 2,
+            swaySpeed: 0.0015 + Math.random() * 0.0009,
+            dashUntil: 0
+          });
+        }
+      }
+
+      function clearToyDOM() {
+        toyLayer.innerHTML = "";
+        pendantEl = null;
+        flags = [];
+        fleers = [];
+      }
+
+      function updateToyToggleUI() {
+        toyToggle.setAttribute("data-enabled", toyEnabled ? "true" : "false");
+        toyLabel.textContent = toyEnabled ? "Interação: On" : "Interação: Off";
+      }
+
+      function stopToyLoop() {
+        if (toyRafId !== null) {
+          cancelAnimationFrame(toyRafId);
+          toyRafId = null;
+        }
+        toyLastTs = 0;
+        toyRunning = false;
+      }
+
+      function stepToy(ts) {
+        if (!toyEnabled || !isDesktopEligible() || document.hidden) {
+          toyRafId = null;
+          toyRunning = false;
+          return;
+        }
+
+        var dt = toyLastTs ? Math.min(34, ts - toyLastTs) : 16.67;
+        var scale = dt / 16.67;
+        toyLastTs = ts;
+
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+
+        // Velocidade suavizada do cursor (px/frame)
+        var rawDx = pointer.x - pointer.prevX;
+        var rawDy = pointer.y - pointer.prevY;
+        pointer.prevX = pointer.x;
+        pointer.prevY = pointer.y;
+
+        var frameVx = scale > 0.01 ? rawDx / scale : 0;
+        var frameVy = scale > 0.01 ? rawDy / scale : 0;
+        pointer.mvx = pointer.mvx * 0.4 + frameVx * 0.6;
+        pointer.mvy = pointer.mvy * 0.4 + frameVy * 0.6;
+
+        var frameSpeed = Math.hypot(frameVx, frameVy);
+        pointer.smoothSpeed = pointer.active
+          ? pointer.smoothSpeed * 0.4 + frameSpeed * 0.6
+          : pointer.smoothSpeed * 0.7;
+
+        // Fisica de pendulo da logo pendurada no mouse
+        var targetAngle = pointer.active ? clamp(frameVx * 1.45, -35, 35) : 0;
+        pendulum.vel += (targetAngle - pendulum.angle) * 0.22 * scale;
+        pendulum.vel *= Math.pow(0.76, scale);
+        pendulum.angle = clamp(pendulum.angle + pendulum.vel * scale, -35, 35);
+
+        var rad = (pendulum.angle * Math.PI) / 180;
+        pendulum.logoX = pointer.x - Math.sin(rad) * HANG_LENGTH;
+        pendulum.logoY = pointer.y + Math.cos(rad) * HANG_LENGTH;
+
+        if (pendantEl) {
+          pendantEl.style.transform =
+            "translate3d(" + pointer.x.toFixed(1) + "px," + pointer.y.toFixed(1) + "px,0) rotate(" +
+            pendulum.angle.toFixed(2) + "deg)";
+          if (pointer.active) {
+            pendantEl.classList.add("visible");
+          } else {
+            pendantEl.classList.remove("visible");
+          }
+        }
+
+        // --- Atualizacao das bandeirinhas (direita) ---
+        var tension = clamp(pointer.smoothSpeed / DETACH_SPEED, 0, 1);
+        for (var i = 0; i < flags.length; i++) {
+          var f = flags[i];
+          var swayX = Math.sin(ts * f.swaySpeed + f.phase) * 9;
+          var swayY = Math.cos(ts * f.swaySpeed * 0.85 + f.phase) * 12;
+          var sx = 1;
+          var sy = 1;
+          var fRot = Math.sin(ts * f.swaySpeed + f.phase) * 6;
+
+          if (f.state === "attached") {
+            if (!pointer.active) {
+              f.state = "idle";
+              f.cooldownUntil = ts + 700;
+              f.el.classList.remove("attached");
+            } else if (pointer.smoothSpeed >= DETACH_SPEED) {
+              // Puxada forte: solta com impulso na direcao oposta e cooldown
+              var sp = Math.max(0.001, Math.hypot(pointer.mvx, pointer.mvy));
+              var dirX = -pointer.mvx / sp;
+              var dirY = -pointer.mvy / sp;
+              var kick = 11 + Math.random() * 5;
+              f.vx = dirX * kick + (Math.random() - 0.5) * 3;
+              f.vy = dirY * kick + (Math.random() - 0.5) * 3;
+              f.state = "idle";
+              f.cooldownUntil = ts + COOLDOWN_MS;
+              f.el.classList.remove("attached");
+              var nh = randomRightHome(f.idx);
+              f.homeX = nh.x;
+              f.homeY = nh.y;
+            } else {
+              // Segue a logo com leve elasticidade e efeito de esticamento/tensao
+              var slotX = pendulum.logoX + Math.cos(f.slotAngle + ts * 0.0012) * f.slotRadius;
+              var slotY = pendulum.logoY + Math.sin(f.slotAngle + ts * 0.0012) * f.slotRadius;
+              var spring = 0.28 - tension * 0.14;
+              f.vx += (slotX - f.x) * spring * scale;
+              f.vy += (slotY - f.y) * spring * scale;
+              f.vx *= Math.pow(0.68, scale);
+              f.vy *= Math.pow(0.68, scale);
+              f.x += f.vx * scale;
+              f.y += f.vy * scale;
+
+              if (tension > 0.35) {
+                var stretch = (tension - 0.35) * 0.55;
+                sx = 1 + stretch;
+                sy = Math.max(0.76, 1 - stretch * 0.45);
+                fRot = (Math.atan2(pointer.mvy, pointer.mvx) * 180) / Math.PI;
+              }
+            }
+          } else {
+            var pulled = false;
+            if (pointer.active && ts >= f.cooldownUntil) {
+              var dxL = pendulum.logoX - f.x;
+              var dyL = pendulum.logoY - f.y;
+              var distL = Math.hypot(dxL, dyL);
+              if (distL <= STICK_RADIUS) {
+                f.state = "attached";
+                f.el.classList.add("attached");
+                pulled = true;
+              } else if (distL <= ATTRACT_RADIUS && distL > 0.001) {
+                var pullStr = (1 - distL / ATTRACT_RADIUS);
+                var acc = (0.85 + pullStr * 2.15) * scale;
+                f.vx += (dxL / distL) * acc;
+                f.vy += (dyL / distL) * acc;
+                pulled = true;
+              }
+            }
+
+            if (!pulled) {
+              // Retorna suavemente para a faixa direita (apos cooldown ou longe do mouse)
+              var targetX = f.homeX + swayX;
+              var targetY = f.homeY + swayY;
+              var returnStrength = ts < f.cooldownUntil ? 0.012 : 0.025;
+              f.vx += (targetX - f.x) * returnStrength * scale;
+              f.vy += (targetY - f.y) * returnStrength * scale;
+            }
+
+            f.vx *= Math.pow(0.86, scale);
+            f.vy *= Math.pow(0.86, scale);
+            f.x += f.vx * scale;
+            f.y += f.vy * scale;
+
+            // Mantem dentro da tela
+            if (f.x < EDGE_PAD) { f.x = EDGE_PAD; f.vx = Math.abs(f.vx) * 0.6; }
+            if (f.x > vw - EDGE_PAD) { f.x = vw - EDGE_PAD; f.vx = -Math.abs(f.vx) * 0.6; }
+            if (f.y < EDGE_PAD) { f.y = EDGE_PAD; f.vy = Math.abs(f.vy) * 0.6; }
+            if (f.y > vh - EDGE_PAD) { f.y = vh - EDGE_PAD; f.vy = -Math.abs(f.vy) * 0.6; }
+          }
+
+          f.el.style.transform =
+            "translate3d(" + (f.x - 13).toFixed(1) + "px," + (f.y - 13).toFixed(1) + "px,0) " +
+            "rotate(" + fRot.toFixed(1) + "deg) scale(" + sx.toFixed(3) + "," + sy.toFixed(3) + ")";
+        }
+
+        // --- Atualizacao dos emojis femininos (esquerda, impossivel encostar) ---
+        for (var j = 0; j < fleers.length; j++) {
+          var e = fleers[j];
+          var eSwayX = Math.sin(ts * e.swaySpeed + e.phase) * 8;
+          var eSwayY = Math.cos(ts * e.swaySpeed * 0.9 + e.phase) * 11;
+
+          var dashing = ts < e.dashUntil;
+          if (!dashing) {
+            e.el.classList.remove("dashing");
+          }
+
+          if (pointer.active) {
+            var dCursor = Math.hypot(e.x - pointer.x, e.y - pointer.y);
+            var dLogo = Math.hypot(e.x - pendulum.logoX, e.y - pendulum.logoY);
+            var tx = dLogo < dCursor ? pendulum.logoX : pointer.x;
+            var ty = dLogo < dCursor ? pendulum.logoY : pointer.y;
+            var dist = Math.min(dCursor, dLogo);
+
+            var nearEdge =
+              e.x <= EDGE_PAD + 24 ||
+              e.x >= vw - EDGE_PAD - 24 ||
+              e.y <= EDGE_PAD + 24 ||
+              e.y >= vh - EDGE_PAD - 24;
+
+            if (dist < MIN_SAFE_DIST || (nearEdge && dist < FLEE_RADIUS * 0.72)) {
+              // Dash/teleporte rapido com fade curto para nunca deixar encurralar
+              var dest = pickSafeTeleportPoint();
+              e.el.classList.add("dashing");
+              e.x = dest.x;
+              e.y = dest.y;
+              e.vx = 0;
+              e.vy = 0;
+              e.dashUntil = ts + 140;
+            } else if (dist < FLEE_RADIUS && dist > 0.001) {
+              var nx = (e.x - tx) / dist;
+              var ny = (e.y - ty) / dist;
+              var strength = 1 - dist / FLEE_RADIUS;
+              var repel = (1.6 + strength * strength * 7.2) * scale;
+              e.vx += nx * repel;
+              e.vy += ny * repel;
+
+              // Desvio tangencial perto das bordas
+              if (e.x < EDGE_PAD + 60 || e.x > vw - EDGE_PAD - 60) {
+                var signY = e.y < vh * 0.5 ? 1 : -1;
+                e.vy += signY * strength * 3.2 * scale;
+              }
+              if (e.y < EDGE_PAD + 60 || e.y > vh - EDGE_PAD - 60) {
+                var signX = e.x < vw * 0.5 ? 1 : -1;
+                e.vx += signX * strength * 3.2 * scale;
+              }
+            } else {
+              e.vx += (e.homeX + eSwayX - e.x) * 0.018 * scale;
+              e.vy += (e.homeY + eSwayY - e.y) * 0.018 * scale;
+            }
+          } else {
+            e.vx += (e.homeX + eSwayX - e.x) * 0.018 * scale;
+            e.vy += (e.homeY + eSwayY - e.y) * 0.018 * scale;
+          }
+
+          e.vx *= Math.pow(0.84, scale);
+          e.vy *= Math.pow(0.84, scale);
+          e.x += e.vx * scale;
+          e.y += e.vy * scale;
+
+          // Limita velocidade e bordas
+          var spd = Math.hypot(e.vx, e.vy);
+          if (spd > 28) {
+            e.vx = (e.vx / spd) * 28;
+            e.vy = (e.vy / spd) * 28;
+          }
+          if (e.x < EDGE_PAD) { e.x = EDGE_PAD; e.vx = Math.abs(e.vx) * 0.5; }
+          if (e.x > vw - EDGE_PAD) { e.x = vw - EDGE_PAD; e.vx = -Math.abs(e.vx) * 0.5; }
+          if (e.y < EDGE_PAD) { e.y = EDGE_PAD; e.vy = Math.abs(e.vy) * 0.5; }
+          if (e.y > vh - EDGE_PAD) { e.y = vh - EDGE_PAD; e.vy = -Math.abs(e.vy) * 0.5; }
+
+          var eRot = clamp(e.vx * 1.4, -18, 18);
+          e.el.style.transform =
+            "translate3d(" + (e.x - 13).toFixed(1) + "px," + (e.y - 13).toFixed(1) + "px,0) rotate(" +
+            eRot.toFixed(1) + "deg)";
+        }
+
+        toyRafId = requestAnimationFrame(stepToy);
+      }
+
+      function startToyLoop() {
+        if (!toyEnabled || !isDesktopEligible() || document.hidden || toyRunning) return;
+        if (!pendantEl) {
+          buildToyDOM();
+        }
+        toyRunning = true;
+        toyLastTs = 0;
+        toyRafId = requestAnimationFrame(stepToy);
+      }
+
+      function syncToyState() {
+        updateToyToggleUI();
+        if (!toyEnabled || !isDesktopEligible()) {
+          stopToyLoop();
+          clearToyDOM();
+          return;
+        }
+        if (!document.hidden) {
+          startToyLoop();
+        }
+      }
+
+      function recomputeHomes() {
+        for (var i = 0; i < flags.length; i++) {
+          var fh = randomRightHome(i);
+          flags[i].homeX = fh.x;
+          flags[i].homeY = fh.y;
+          flags[i].x = clamp(flags[i].x, EDGE_PAD, window.innerWidth - EDGE_PAD);
+          flags[i].y = clamp(flags[i].y, EDGE_PAD, window.innerHeight - EDGE_PAD);
+        }
+        for (var j = 0; j < fleers.length; j++) {
+          var eh = randomLeftHome(j);
+          fleers[j].homeX = eh.x;
+          fleers[j].homeY = eh.y;
+          fleers[j].x = clamp(fleers[j].x, EDGE_PAD, window.innerWidth - EDGE_PAD);
+          fleers[j].y = clamp(fleers[j].y, EDGE_PAD, window.innerHeight - EDGE_PAD);
+        }
+      }
+
+      toyToggle.addEventListener("click", function () {
+        toyEnabled = !toyEnabled;
+        try {
+          window.localStorage.setItem(TOY_STORAGE_KEY, toyEnabled ? "1" : "0");
+        } catch (_err) {
+          // ignora se bloqueado
+        }
+        syncToyState();
+      });
+
+      window.addEventListener("mousemove", function (e) {
+        if (!pointer.active) {
+          pointer.prevX = e.clientX;
+          pointer.prevY = e.clientY;
+        }
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.active = true;
+      }, { passive: true });
+
+      window.addEventListener("mouseleave", function () {
+        pointer.active = false;
+        pointer.mvx = 0;
+        pointer.mvy = 0;
+        pointer.smoothSpeed = 0;
+        if (pendantEl) pendantEl.classList.remove("visible");
+      });
+
+      window.addEventListener("resize", function () {
+        syncToyState();
+        if (flags.length || fleers.length) {
+          recomputeHomes();
+        }
+      });
+
+      if (finePointerQuery && typeof finePointerQuery.addEventListener === "function") {
+        finePointerQuery.addEventListener("change", syncToyState);
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) {
+          stopToyLoop();
+        } else {
+          syncToyState();
+        }
+      });
+
+      syncToyState();
     })();
   </script>
 </body>
