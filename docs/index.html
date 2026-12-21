@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirmidown IPTV — Player IPTV Gratuito e Open Source para Windows</title>
+  <meta name="description" content="Player IPTV desktop gratuito e open source para Windows com libmpv (aceleração GPU), interface WebView2, suporte a M3U e Xtream Codes, Timeshift, PiP e busca ultrarrápida. Disponível em instalador e versão portátil." />
+  <meta name="keywords" content="Mirmidown IPTV, player IPTV Windows, IPTV open source, libmpv, WebView2, M3U, M3U8, Xtream Codes, IPTV portátil, Timeshift, PiP" />
+  <meta name="author" content="Diego Mendes (diegobfr07)" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#07050A" />
+  <link rel="canonical" href="https://diegobfr07.github.io/MirmidownIPTV/" />
+  <link rel="icon" type="image/x-icon" href="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/mirmidown.ico" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:title" content="Mirmidown IPTV — Player IPTV Open Source para Windows" />
+  <meta property="og:description" content="Reprodutor IPTV moderno com libmpv (GPU), WebView2, M3U/Xtream Codes, Timeshift, PiP, busca instantânea e foco total em privacidade." />
+  <meta property="og:url" content="https://diegobfr07.github.io/MirmidownIPTV/" />
+  <meta property="og:image" content="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png" />
+
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Mirmidown IPTV — Player IPTV Open Source para Windows" />
+  <meta name="twitter:description" content="Player IPTV gratuito para Windows com libmpv, WebView2, M3U, Xtream Codes, Timeshift e PiP." />
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png" />
+
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Mirmidown IPTV",
+      "operatingSystem": "Windows 10, Windows 11",
+      "applicationCategory": "MultimediaApplication",
+      "softwareVersion": "2.0.0",
+      "license": "https://opensource.org/licenses/MIT",
+      "url": "https://diegobfr07.github.io/MirmidownIPTV/",
+      "downloadUrl": "https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Setup_v2.0.0.exe",
+      "author": {
+        "@type": "Person",
+        "name": "Diego Mendes",
+        "url": "https://github.com/diegobfr07"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "BRL"
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg: #07050a;
+      --surface: rgba(20, 14, 30, 0.72);
+      --border: rgba(168, 85, 247, 0.24);
+      --text: #f5f3ff;
+      --muted: #b8adc9;
+      --accent: #7c3aed;
+      --accent-bright: #a855f7;
+      --green: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(124, 58, 237, 0.28), transparent 40%),
+        radial-gradient(circle at 82% 8%, rgba(168, 85, 247, 0.18), transparent 36%),
+        radial-gradient(circle at 50% 95%, rgba(76, 29, 149, 0.2), transparent 44%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 48px 20px 64px;
+    }
+
+    .hero {
+      text-align: center;
+      padding: 48px 28px;
+      border-radius: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(168, 85, 247, 0.08) inset;
+    }
+
+    .logo {
+      width: 132px;
+      height: 132px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 26px rgba(168, 85, 247, 0.48));
+      margin-bottom: 18px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e9d5ff;
+      background: rgba(124, 58, 237, 0.22);
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4.5vw, 3.1rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+      background: linear-gradient(135deg, #ffffff 30%, #d8b4fe 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      max-width: 680px;
+      margin: 0 auto 30px;
+      font-size: 1.06rem;
+      color: var(--muted);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 22px;
+      border-radius: 12px;
+      font-size: 0.96rem;
+      font-weight: 650;
+      text-decoration: none;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+
+    .btn-primary {
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-bright));
+      box-shadow: 0 10px 26px rgba(124, 58, 237, 0.42);
+    }
+
+    .btn-secondary {
+      color: var(--text);
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(168, 85, 247, 0.36);
+    }
+
+    .btn-ghost {
+      color: #e9d5ff;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .meta-note {
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .meta-note a { color: #d8b4fe; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 18px;
+      margin-top: 30px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      backdrop-filter: blur(14px);
+    }
+
+    .card h2 {
+      font-size: 1.06rem;
+      margin-bottom: 8px;
+      color: #f3e8ff;
+    }
+
+    .card p {
+      font-size: 0.94rem;
+      color: var(--muted);
+    }
+
+    .verify {
+      margin-top: 30px;
+      padding: 22px 24px;
+      border-radius: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .verify h2 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+    }
+
+    pre {
+      margin-top: 10px;
+      padding: 14px;
+      border-radius: 10px;
+      background: rgba(7, 5, 10, 0.86);
+      border: 1px solid rgba(168, 85, 247, 0.2);
+      color: #e9d5ff;
+      overflow-x: auto;
+      font-size: 0.84rem;
+    }
+
+    footer {
+      text-align: center;
+      margin-top: 40px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    footer a { color: #d8b4fe; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="hero">
+      <img
+        class="logo"
+        src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
+        alt="Logo Mirmidown IPTV"
+      />
+      <div>
+        <span class="badge">Release v2.0.0 · Windows 10/11 (x64) · MIT Open Source</span>
+      </div>
+      <h1>Mirmidown IPTV</h1>
+      <p class="subtitle">
+        Player IPTV desktop gratuito e open source para Windows, com reprodução nativa <strong>libmpv</strong> (aceleração GPU), interface moderna em <strong>WebView2</strong>, suporte a <strong>M3U / M3U8</strong> e <strong>Xtream Codes</strong>, Timeshift, PiP e busca ultrarrápida.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Setup_v2.0.0.exe">
+          Baixar Instalador (Setup v2.0.0)
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Portatil_v2.0.0.zip">
+          Baixar Versão Portátil (.zip)
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/diegobfr07/MirmidownIPTV">
+          Ver código no GitHub
+        </a>
+      </div>
+      <p class="meta-note">
+        Instalação por usuário (sem exigir admin) · Versão portátil com pasta <code>Dados/</code> 100% vazia ·
+        <a href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+      </p>
+    </section>
+
+    <section class="grid" aria-label="Principais recursos">
+      <article class="card">
+        <h2>Engine libmpv + GPU</h2>
+        <p>Decodificação nativa fluida para HLS, MPEG-TS, filmes e séries com aceleração por hardware e isolamento <code>config=False</code>.</p>
+      </article>
+      <article class="card">
+        <h2>M3U / M3U8 e Xtream Codes</h2>
+        <p>Importação por URL, arquivo local ou colagem em lote com validação automática, triagem e política TLS/SSL configurável por fonte.</p>
+      </article>
+      <article class="card">
+        <h2>Timeshift, PiP e Mini Player</h2>
+        <p>Pause transmissões ao vivo, use janela flutuante PiP (com ocultação em segundo plano mantendo o áudio) e atalhos completos de teclado.</p>
+      </article>
+      <article class="card">
+        <h2>Busca instantânea</h2>
+        <p>Índice SQLite pré-normalizado (<code>search_norm</code>) com resposta em milissegundos mesmo em catálogos acima de 150.000 itens.</p>
+      </article>
+      <article class="card">
+        <h2>Segurança e privacidade</h2>
+        <p>Zero telemetria externa, senhas no Windows Credential Manager, mascaramento no SQLite/logs e proteção contra DNS rebinding, SVG e SSRF.</p>
+      </article>
+      <article class="card">
+        <h2>Código aberto e auditável</h2>
+        <p>Licença MIT, dependências fixadas com <code>pip-audit</code> limpo, verificação SHA-256 da <code>libmpv-2.dll</code> e 175 testes automatizados.</p>
+      </article>
+    </section>
+
+    <section class="verify">
+      <h2>Verificar integridade dos arquivos (PowerShell)</h2>
+      <p class="meta-note">Compare o hash calculado localmente com o arquivo oficial <code>SHA256SUMS.txt</code>:</p>
+      <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe
+Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
+    </section>
+
+    <footer>
+      <p>
+        Desenvolvido por <strong>Diego Mendes</strong> (<a href="https://github.com/diegobfr07">@diegobfr07</a>) ·
+        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/SECURITY.md">Segurança</a> ·
+        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/CHANGELOG.md">Changelog</a> ·
+        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/LICENSE">Licença MIT</a>
+      </p>
+      <p style="margin-top:8px;font-size:0.8rem;">
+        Aviso: o Mirmidown IPTV é apenas um reprodutor de mídia e não fornece, hospeda nem comercializa canais ou listas IPTV.
+      </p>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+name: Sugerir Recurso
+description: Propor uma nova funcionalidade ou melhoria para o Mirmidown IPTV
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tem uma ideia para deixar o **Mirmidown IPTV** ainda melhor? Descreva abaixo!
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Descrição da sugestão
+      description: Explique de forma clara o que você gostaria que fosse adicionado ou melhorado.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Caso de uso / Problema que resolve
+      description: Como e em qual situação esse recurso ajudaria no seu uso diário?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas ou referências (opcional)
+      description: Você conhece algum comportamento parecido em outro player ou alguma solução alternativa atual?

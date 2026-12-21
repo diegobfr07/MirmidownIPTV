@@ -1,0 +1,85 @@
+name: Reportar Bug
+description: Relatar um erro, travamento ou comportamento inesperado no Mirmidown IPTV
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por ajudar a melhorar o **Mirmidown IPTV**!
+        **Aviso:** nunca cole senhas, tokens ou URLs privadas completas de listas IPTV nesta issue.
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Versão do Mirmidown IPTV
+      description: Informe a versão instalada ou o hash do commit.
+      placeholder: "Ex.: 2.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: windows_version
+    attributes:
+      label: Versão do Windows
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Outro
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_mode
+    attributes:
+      label: Modo de execução
+      options:
+        - Instalador (MirmidownIPTV_Setup.exe)
+        - Portátil (.zip / pasta Dados)
+        - Código-fonte (.venv / python -m app.main)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source_type
+    attributes:
+      label: Tipo de lista / fonte
+      options:
+        - Xtream Codes (Servidor + Usuário + Senha)
+        - M3U / M3U8 (URL)
+        - M3U (Arquivo local)
+        - Não se aplica
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Descrição do problema
+      description: O que aconteceu?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abra o Mirmidown IPTV
+        2. Vá em ...
+        3. Clique em ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamento esperado
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs relevantes (opcional — remova credenciais)
+      render: text

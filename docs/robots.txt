@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://diegobfr07.github.io/MirmidownIPTV/sitemap.xml
