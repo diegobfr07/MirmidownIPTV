@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidade — Mirmidown IPTV</title>
+  <meta name="description" content="Política de Privacidade do Mirmidown IPTV: sem coleta de dados pessoais, sem telemetria externa, dados armazenados apenas localmente no seu computador." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#090D14" />
+  <link rel="canonical" href="https://diegobfr07.github.io/MirmidownIPTV/privacy.html" />
+  <link rel="icon" type="image/x-icon" href="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/mirmidown.ico" />
+
+  <style>
+    :root {
+      --bg: #090D14;
+      --surface: rgba(16, 22, 34, 0.78);
+      --surface-inset: #0B101A;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #F1F5F9;
+      --text-secondary: #CBD5E1;
+      --muted: #94A3B8;
+      --accent-purple: #8B5CF6;
+      --accent-cyan: #22D3EE;
+      --status-green: #10B981;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Inter", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { color-scheme: dark; background-color: var(--bg); scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image: radial-gradient(ellipse 80% 50% at 15% -10%, rgba(139, 92, 246, 0.11), transparent 60%);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent-cyan); }
+    :focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 13, 20, 0.86);
+    }
+
+    .topbar-inner {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .logo-frame {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      padding: 2px;
+      background: #0F1522;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      display: inline-flex;
+      overflow: hidden;
+    }
+
+    .logo-frame img { width: 100%; height: 100%; object-fit: contain; }
+
+    .back-link {
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      text-decoration: none;
+    }
+
+    .back-link:hover { color: var(--accent-cyan); text-decoration: underline; }
+
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+
+    .eyebrow {
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent-cyan);
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      font-size: clamp(1.8rem, 4vw, 2.5rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    .updated { font-size: 0.88rem; color: var(--muted); margin-bottom: 28px; }
+
+    .summary {
+      display: flex;
+      gap: 14px;
+      padding: 18px 20px;
+      border-radius: 12px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--status-green);
+      margin-bottom: 36px;
+      color: var(--text-secondary);
+      font-size: 0.96rem;
+    }
+
+    .summary strong { color: var(--text); }
+
+    section { margin-bottom: 30px; }
+
+    h2 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+
+    p, li { color: var(--text-secondary); font-size: 0.97rem; }
+    p + p { margin-top: 10px; }
+
+    ul { margin: 8px 0 0 22px; display: grid; gap: 6px; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.08);
+      padding: 1px 6px;
+      border-radius: 4px;
+      word-break: break-word;
+    }
+
+    .en {
+      margin-top: 40px;
+      padding: 20px 22px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .en h2 { font-size: 1.05rem; }
+    .en p { font-size: 0.92rem; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 600px) {
+      main { padding: 32px 16px 56px; }
+      .topbar-inner { padding-inline: 16px; }
+    }
+
+    @media print {
+      body { background: #fff !important; color: #0F172A !important; }
+      .topbar { display: none !important; }
+      h1, h2, p, li, strong, code, a, .summary, .en, footer { color: #0F172A !important; background: #fff !important; border-color: #CBD5E1 !important; }
+      section, .summary, .en { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html" aria-label="Mirmidown IPTV — Página inicial">
+        <span class="logo-frame">
+          <img src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png" alt="Logo Mirmidown IPTV" width="26" height="26" />
+        </span>
+        <span>Mirmidown IPTV</span>
+      </a>
+      <a class="back-link" href="index.html">&larr; Voltar à página inicial</a>
+    </div>
+  </header>
+
+  <main>
+    <p class="eyebrow">Privacidade</p>
+    <h1>Política de Privacidade</h1>
+    <p class="updated">Última atualização: 21/12/2026 · Aplicativo: Mirmidown IPTV v2.0.0 · Desenvolvedor: Diego Mendes (<a href="https://github.com/diegobfr07">diegobfr07</a>)</p>
+
+    <div class="summary">
+      <p><strong>Resumo:</strong> o Mirmidown IPTV não coleta dados pessoais, não possui contas de usuário e não envia telemetria, estatísticas de uso, listas ou histórico para o desenvolvedor ou para terceiros. Tudo fica armazenado localmente no seu computador.</p>
+    </div>
+
+    <section>
+      <h2>1. Dados que NÃO coletamos</h2>
+      <ul>
+        <li>Não coletamos nome, e-mail, endereço IP, identificadores de dispositivo ou qualquer dado pessoal.</li>
+        <li>Não há telemetria externa, analytics, rastreadores, anúncios nem relatórios automáticos de falhas enviados ao desenvolvedor.</li>
+        <li>Suas listas, favoritos, histórico de reprodução e configurações nunca são transmitidos ao desenvolvedor.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>2. Dados armazenados localmente no seu computador</h2>
+      <p>O aplicativo grava no seu dispositivo, e somente nele:</p>
+      <ul>
+        <li>Banco de dados SQLite (<code>mirmidown_iptv.db</code>) com fontes cadastradas, catálogo, favoritos, histórico de reprodução, fila de downloads e configurações.</li>
+        <li>Cache de miniaturas, perfil do WebView2 e cache temporário de Timeshift, quando habilitado.</li>
+        <li>Arquivos de log local, com senhas e tokens mascarados automaticamente.</li>
+        <li>Filmes baixados por você, na pasta de downloads escolhida (padrão: <code>Vídeos\MirmidownIPTV</code>).</li>
+      </ul>
+      <p>Esses dados ficam em <code>%LOCALAPPDATA%\MirmidownIPTV\</code> (instalador e pacote da Microsoft Store) ou na pasta <code>Dados/</code> ao lado do executável (versão portátil). Você pode apagá-los a qualquer momento pela opção de restauração em Configurações, desinstalando o aplicativo ou removendo a pasta manualmente.</p>
+    </section>
+
+    <section>
+      <h2>3. Credenciais fornecidas por você</h2>
+      <p>Senhas de listas e contas Xtream que você cadastra são protegidas pelo <strong>Windows Credential Manager</strong> (via <code>keyring</code>). Elas são mascaradas antes de serem gravadas no SQLite e sanitizadas nos logs. As credenciais são usadas apenas para se conectar ao servidor da fonte que você mesmo informou.</p>
+    </section>
+
+    <section>
+      <h2>4. Conexões de rede realizadas pelo aplicativo</h2>
+      <p>O aplicativo se conecta à internet somente para finalidades iniciadas por você ou necessárias ao funcionamento:</p>
+      <ul>
+        <li>Servidores das listas e fontes IPTV que você cadastrou (playlists, streams, capas e logos indicados por essas fontes).</li>
+        <li>Consulta pública opcional de sinopses à API da Wikipedia em português, enviando apenas o título do filme ou série.</li>
+        <li>Medições locais de latência para a fonte ativa, exibidas apenas na interface.</li>
+      </ul>
+      <p>O aplicativo não possui atualizador automático e não baixa nem executa programas externos. O servidor HTTP interno escuta somente em <code>127.0.0.1</code>.</p>
+    </section>
+
+    <section>
+      <h2>5. Conteúdo de terceiros (traga seu próprio conteúdo)</h2>
+      <p>O Mirmidown IPTV é exclusivamente um reprodutor e gerenciador de fontes de mídia. Ele <strong>não fornece, não hospeda e não comercializa</strong> canais, listas ou mídia protegida. O usuário é o único responsável por usar fontes próprias ou legalmente autorizadas. A política de privacidade dos provedores de conteúdo que você cadastrar é independente desta.</p>
+    </section>
+
+    <section>
+      <h2>6. Crianças</h2>
+      <p>O aplicativo não coleta dados de ninguém, inclusive de menores de idade, e não oferece conteúdo próprio.</p>
+    </section>
+
+    <section>
+      <h2>7. Código aberto, licença e alterações</h2>
+      <p>O código-fonte é público sob a licença <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/LICENSE">MIT</a>, permitindo auditoria independente. Consulte também a <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/SECURITY.md">política de segurança</a>. Alterações nesta política serão publicadas nesta página com a data de atualização.</p>
+    </section>
+
+    <section>
+      <h2>8. Contato e suporte</h2>
+      <p>Dúvidas, solicitações ou relatos: <a href="https://github.com/diegobfr07/MirmidownIPTV/issues">github.com/diegobfr07/MirmidownIPTV/issues</a>. Para vulnerabilidades, siga as instruções privadas do <code>SECURITY.md</code>.</p>
+    </section>
+
+    <div class="en" lang="en">
+      <h2>Summary in English</h2>
+      <p>Mirmidown IPTV does not collect personal data and sends no telemetry, analytics or usage data to the developer or any third party. All data (SQLite database, thumbnail cache, WebView2 profile, logs, settings) is stored locally under <code>%LOCALAPPDATA%\MirmidownIPTV\</code> (or the <code>Dados/</code> folder in the portable build). User-supplied credentials are protected with the Windows Credential Manager and masked in logs. The app only connects to the IPTV sources the user adds and, optionally, to the public Wikipedia API for synopses. It has no auto-updater. Mirmidown IPTV does not provide, host or sell any channels, playlists or protected media (bring your own content). Open source under the MIT license. Support: <a href="https://github.com/diegobfr07/MirmidownIPTV/issues">GitHub Issues</a>. Last updated: December 21, 2026.</p>
+    </div>
+  </main>
+
+  <footer>
+    © 2026 Diego Mendes (<a href="https://github.com/diegobfr07">@diegobfr07</a>) · Licença MIT · Esta página não usa cookies, analytics nem recursos externos além da logo do projeto.
+  </footer>
+</body>
+</html>

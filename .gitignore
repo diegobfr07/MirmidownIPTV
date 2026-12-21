@@ -13,3 +13,11 @@ scratch/
 output.txt
 *.log
 *.tmp
+
+# MSIX / Microsoft Store
+*.msix
+*.msixbundle
+*.appx
+*.pfx
+*.cer
+build/msix_staging/
