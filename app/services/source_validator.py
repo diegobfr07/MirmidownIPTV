@@ -86,7 +86,7 @@ class SourceValidator:
         self._last_check_by_key: dict[str, float] = {}
         self._rate_lock = threading.Lock()
 
-    def _build_client(self, *, timeout_secs: float | None = None) -> httpx.Client:
+    def _build_client(self, *, timeout_secs: float | None = None, verify: bool = False) -> httpx.Client:
         if timeout_secs is not None:
             connect_t = min(2.5, max(0.5, float(timeout_secs)))
             read_t = max(0.5, float(timeout_secs))
@@ -104,7 +104,7 @@ class SourceValidator:
             timeout=timeout,
             follow_redirects=True,
             max_redirects=5,
-            verify=False,
+            verify=verify,
             headers={"User-Agent": IPTV_DEFAULT_USER_AGENT},
             transport=self._transport,
         )
@@ -146,6 +146,7 @@ class SourceValidator:
             username=source.username,
             credential_ref=source.credential_ref,
             epg_url=source.epg_url,
+            allow_insecure_tls=bool(getattr(source, "allow_insecure_tls", True)),
         )
 
         if not bypass_rate_limit:
@@ -203,6 +204,7 @@ class SourceValidator:
         *,
         client: httpx.Client | None = None,
         timeout_secs: float = STREAM_PROBE_TIMEOUT_SECS,
+        verify: bool = False,
     ) -> ValidationResult:
         """Sonda leve anti-401: faz GET curto (Range: bytes=0-2048, 4s) em 1 stream real e fecha o socket."""
         clean_url = clean_http_url(stream_url)
@@ -227,7 +229,11 @@ class SourceValidator:
         }
 
         own_client = client is None
-        active_client = client if client is not None else self._build_client(timeout_secs=probe_timeout)
+        active_client = (
+            client
+            if client is not None
+            else self._build_client(timeout_secs=probe_timeout, verify=verify)
+        )
         started = time.perf_counter()
         try:
             with active_client.stream("GET", clean_url, headers=headers, timeout=req_timeout) as resp:
@@ -436,7 +442,10 @@ class SourceValidator:
         target_url = build_authenticated_url(source.url_or_path, source.username, password)
         started = time.perf_counter()
         try:
-            with self._build_client(timeout_secs=timeout_secs) as client:
+            with self._build_client(
+                timeout_secs=timeout_secs,
+                verify=(not source.allow_insecure_tls),
+            ) as client:
                 # Se for link get.php com credenciais, consulta metadados de status/vagas via player_api.php quando disponivel
                 api_meta = self._probe_optional_xtream_meta(client, source, password)
                 if api_meta is not None and not api_meta.ok:
@@ -562,7 +571,10 @@ class SourceValidator:
 
         started = time.perf_counter()
         try:
-            with self._build_client(timeout_secs=timeout_secs) as client:
+            with self._build_client(
+                timeout_secs=timeout_secs,
+                verify=(not source.allow_insecure_tls),
+            ) as client:
                 resp = client.get(api_url, params=params)
                 latency = int((time.perf_counter() - started) * 1000)
                 err = self._check_http_status(resp.status_code, latency)
@@ -767,7 +779,10 @@ class SourceValidator:
         target_url = build_authenticated_url(source.url_or_path, source.username, password)
         started = time.perf_counter()
         try:
-            with self._build_client(timeout_secs=timeout_secs) as client:
+            with self._build_client(
+                timeout_secs=timeout_secs,
+                verify=(not source.allow_insecure_tls),
+            ) as client:
                 with client.stream("GET", target_url) as resp:
                     latency = int((time.perf_counter() - started) * 1000)
                     err = self._check_http_status(resp.status_code, latency)

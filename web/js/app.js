@@ -4992,6 +4992,12 @@
           <label for="src-epg">URL EPG XMLTV (opcional)</label>
           <input id="src-epg" type="text" class="input" value="${esc(existing?.epg_url || "")}" />
         </div>
+        <div class="form-field" style="margin-top:6px;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;opacity:0.88;">
+            <input id="src-allow-insecure-tls" type="checkbox" ${!existing || existing.allow_insecure_tls !== false ? "checked" : ""} />
+            <span>Permitir SSL autoassinado/expirado</span>
+          </label>
+        </div>
       `,
       `
         <button type="button" class="btn btn-secondary" id="m-cancel">Cancelar</button>
@@ -5008,6 +5014,7 @@
         username: modal.querySelector("#src-user").value.trim(),
         password: modal.querySelector("#src-pass").value,
         epg_url: modal.querySelector("#src-epg").value.trim(),
+        allow_insecure_tls: Boolean(modal.querySelector("#src-allow-insecure-tls")?.checked),
         activate: !isEdit,
       };
       const res = isEdit

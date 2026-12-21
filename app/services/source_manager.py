@@ -122,6 +122,7 @@ class SourceManager:
         activate: bool = False,
         initial_status: str | None = None,
         initial_status_message: str | None = None,
+        allow_insecure_tls: bool = True,
     ) -> SourceProfile:
         clean_name = name.strip()
         if not clean_name:
@@ -161,6 +162,7 @@ class SourceManager:
                 is_active=should_activate,
                 last_status=initial_status or "pending",
                 last_status_message=initial_status_message,
+                allow_insecure_tls=bool(allow_insecure_tls),
             )
         )
 
@@ -183,6 +185,7 @@ class SourceManager:
         password: str | None = None,
         clear_password: bool = False,
         epg_url: str | None = None,
+        allow_insecure_tls: bool | None = None,
     ) -> SourceProfile:
         existing = self._source_repo.get_by_id(source_id)
         if existing is None:
@@ -216,6 +219,8 @@ class SourceManager:
         existing.username = final_user
         existing.credential_ref = cred_ref
         existing.epg_url = (epg_url or "").strip() or None
+        if allow_insecure_tls is not None:
+            existing.allow_insecure_tls = bool(allow_insecure_tls)
         return self._source_repo.update(existing)
 
     def rename_source(self, source_id: int, new_name: str) -> SourceProfile:
@@ -874,7 +879,7 @@ class SourceManager:
         except Exception as exc:
             logger.debug("Aviso ao atualizar analise pos-sync (%s): %s", source_id, exc)
 
-    def _build_sync_client(self) -> httpx.Client:
+    def _build_sync_client(self, *, verify: bool = False) -> httpx.Client:
         timeout = httpx.Timeout(
             connect=SYNC_CONNECT_TIMEOUT,
             read=SYNC_READ_TIMEOUT,
@@ -885,7 +890,7 @@ class SourceManager:
             timeout=timeout,
             follow_redirects=True,
             max_redirects=5,
-            verify=False,
+            verify=verify,
             headers={"User-Agent": USER_AGENT},
             transport=self._http_transport,
         )
@@ -907,7 +912,7 @@ class SourceManager:
     def _sync_m3u_url(self, source: SourceProfile, password: str | None) -> SyncResult:
         url = build_authenticated_url(source.url_or_path, source.username, password)
         try:
-            with self._build_sync_client() as client:
+            with self._build_sync_client(verify=(not source.allow_insecure_tls)) as client:
                 resp = client.get(url)
                 if resp.status_code in {401, 403}:
                     return SyncResult(ok=False, message=f"Acesso recusado (HTTP {resp.status_code}).")
@@ -975,7 +980,7 @@ class SourceManager:
         # Primeiro valida e tenta baixar M3U estruturado via get.php (metodo mais leve e completo),
         # com fallback para player_api.php caso necessario.
         try:
-            with self._build_sync_client() as client:
+            with self._build_sync_client(verify=(not source.allow_insecure_tls)) as client:
                 info_resp = client.get(api_url, params=auth_params)
                 if info_resp.status_code in {401, 403}:
                     return SyncResult(ok=False, message=f"Autenticacao recusada (HTTP {info_resp.status_code}).")

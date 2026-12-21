@@ -40,6 +40,11 @@ def _row_to_source(row: sqlite3.Row) -> SourceProfile:
         analysis_status=row["analysis_status"] if "analysis_status" in keys else None,
         analysis_message=row["analysis_message"] if "analysis_message" in keys else None,
         analyzed_at=row["analyzed_at"] if "analyzed_at" in keys else None,
+        allow_insecure_tls=(
+            bool(row["allow_insecure_tls"])
+            if "allow_insecure_tls" in keys and row["allow_insecure_tls"] is not None
+            else True
+        ),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -131,8 +136,9 @@ class SourceRepository:
                     last_status_message, item_count,
                     detected_format, country_code, is_brazilian,
                     live_count, movie_count, series_count,
-                    analysis_status, analysis_message, analyzed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    analysis_status, analysis_message, analyzed_at,
+                    allow_insecure_tls
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     source.name.strip(),
@@ -155,6 +161,7 @@ class SourceRepository:
                     source.analysis_status,
                     source.analysis_message,
                     source.analyzed_at,
+                    1 if source.allow_insecure_tls else 0,
                 ),
             )
             source_id = int(cursor.lastrowid)
@@ -178,6 +185,7 @@ class SourceRepository:
                     credential_ref = ?,
                     epg_url = ?,
                     is_active = ?,
+                    allow_insecure_tls = ?,
                     updated_at = datetime('now')
                 WHERE id = ?
                 """,
@@ -189,6 +197,7 @@ class SourceRepository:
                     source.credential_ref,
                     source.epg_url,
                     1 if source.is_active else 0,
+                    1 if source.allow_insecure_tls else 0,
                     source.id,
                 ),
             )

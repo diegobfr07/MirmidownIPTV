@@ -505,7 +505,7 @@ class PlaylistAnalyzer:
             "message": "",
         }
 
-    def _build_client(self) -> httpx.Client:
+    def _build_client(self, *, verify: bool = False) -> httpx.Client:
         timeout = httpx.Timeout(
             connect=self._connect_timeout,
             read=self._read_timeout,
@@ -516,7 +516,7 @@ class PlaylistAnalyzer:
             timeout=timeout,
             follow_redirects=True,
             max_redirects=5,
-            verify=False,
+            verify=verify,
             headers={"User-Agent": USER_AGENT},
             transport=self._http_transport,
         )
@@ -736,7 +736,7 @@ class PlaylistAnalyzer:
         auth_params = {"username": username, "password": password}
 
         try:
-            with self._build_client() as client:
+            with self._build_client(verify=(not source.allow_insecure_tls)) as client:
                 info_resp = client.get(api_url, params=auth_params)
                 if info_resp.status_code in {401, 403, 458}:
                     return PlaylistAnalysisResult(
@@ -942,7 +942,7 @@ class PlaylistAnalyzer:
             )
 
         try:
-            with self._build_client() as client:
+            with self._build_client(verify=(not source.allow_insecure_tls)) as client:
                 with client.stream("GET", target_url) as resp:
                     if resp.status_code in {401, 403, 458}:
                         return PlaylistAnalysisResult(
@@ -1189,7 +1189,7 @@ class PlaylistAnalyzer:
                 origin="direct_stream",
             )
         try:
-            with self._build_client() as client:
+            with self._build_client(verify=(not source.allow_insecure_tls)) as client:
                 with client.stream(
                     "GET",
                     url,

@@ -104,6 +104,7 @@ def _serialize_source(src: SourceProfile) -> dict[str, Any]:
         "active_connections": src.active_connections,
         "max_connections": src.max_connections,
         "expires_at": src.expires_at or "",
+        "allow_insecure_tls": bool(getattr(src, "allow_insecure_tls", True)),
     }
 
 
@@ -888,6 +889,7 @@ class ApiBridge:
                 password=str(payload.get("password") or "") or None,
                 epg_url=str(payload.get("epg_url") or "").strip() or None,
                 activate=activate,
+                allow_insecure_tls=bool(payload.get("allow_insecure_tls", True)),
             )
             self._bump_revision()
             if activate:
@@ -908,6 +910,11 @@ class ApiBridge:
                 password=str(payload.get("password") or "") or None,
                 clear_password=bool(payload.get("clear_password", False)),
                 epg_url=str(payload.get("epg_url") or "").strip() or None,
+                allow_insecure_tls=(
+                    bool(payload["allow_insecure_tls"])
+                    if "allow_insecure_tls" in payload and payload["allow_insecure_tls"] is not None
+                    else None
+                ),
             )
             self._bump_revision()
             return {"ok": True, "source": _serialize_source(updated), "revision": self._catalog_revision}
@@ -2011,6 +2018,53 @@ class ApiBridge:
                     if child.is_file():
                         try:
                             child.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+        # 8b. Limpa/trunca logs com seguranca lidando com lock do FileHandler no Windows (M-06)
+        log_dir = self._paths.log_dir
+        if log_dir.exists():
+            resolved_log_dir = log_dir.resolve()
+            seen_handlers: set[int] = set()
+            for candidate_logger in (logging.getLogger("mirmidown"), logging.getLogger()):
+                for handler in list(candidate_logger.handlers):
+                    if id(handler) in seen_handlers:
+                        continue
+                    seen_handlers.add(id(handler))
+                    if isinstance(handler, logging.FileHandler):
+                        try:
+                            base_path = Path(handler.baseFilename).resolve()
+                            if not base_path.is_relative_to(resolved_log_dir):
+                                continue
+                        except Exception:
+                            continue
+                        handler.acquire()
+                        try:
+                            handler.flush()
+                            handler.close()
+                        except Exception:
+                            pass
+                        finally:
+                            handler.release()
+            for child in list(log_dir.glob("*.log*")):
+                if not child.is_file():
+                    continue
+                if child.name.lower() == "mirmidown_iptv.log":
+                    try:
+                        child.write_bytes(b"")
+                    except OSError:
+                        try:
+                            with child.open("r+b") as fh:
+                                fh.truncate(0)
+                        except OSError:
+                            pass
+                else:
+                    try:
+                        child.unlink(missing_ok=True)
+                    except OSError:
+                        try:
+                            with child.open("r+b") as fh:
+                                fh.truncate(0)
                         except OSError:
                             pass
 

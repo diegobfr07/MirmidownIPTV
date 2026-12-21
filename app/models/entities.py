@@ -59,6 +59,7 @@ class SourceProfile:
     analysis_status: str | None = None
     analysis_message: str | None = None
     analyzed_at: str | None = None
+    allow_insecure_tls: bool = True
     created_at: str | None = None
     updated_at: str | None = None
 

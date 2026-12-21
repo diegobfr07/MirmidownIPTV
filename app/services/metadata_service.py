@@ -562,8 +562,12 @@ class MetadataService:
     ) -> dict[str, str | None] | None:
         target = self._resolve_xtream_api_target(item, source)
         try:
-            # Xtream pode usar painel com certificado autoassinado ou proxy LAN
-            with self._build_client(user_agent=USER_AGENT, verify=False, guard_ssrf=False) as client:
+            # Xtream respeita a politica TLS configurada na fonte (padrao allow_insecure_tls=True)
+            with self._build_client(
+                user_agent=USER_AGENT,
+                verify=(not bool(getattr(source, "allow_insecure_tls", True))),
+                guard_ssrf=False,
+            ) as client:
                 if target is None and item.media_type == MediaType.SERIES and source.id is not None:
                     password = self._source_manager.get_source_password(source)
                     is_xt = source.source_type == SourceType.XTREAM or "get.php" in (source.url_or_path or "").lower()

@@ -12,7 +12,7 @@ from typing import Iterator
 
 logger = logging.getLogger("mirmidown.database")
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def normalize_search_text(value: object) -> str:
@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS sources (
     analysis_status TEXT,
     analysis_message TEXT,
     analyzed_at TEXT,
+    allow_insecure_tls INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -277,6 +278,7 @@ class Database:
             ("analysis_status", "TEXT"),
             ("analysis_message", "TEXT"),
             ("analyzed_at", "TEXT"),
+            ("allow_insecure_tls", "INTEGER NOT NULL DEFAULT 1"),
         ]
         for col_name, col_type in migrations:
             if col_name not in existing_cols:

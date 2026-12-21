@@ -376,8 +376,23 @@ def mask_password_in_stream_url(url: str, username: str | None, password: str | 
         else:
             new_query_pairs.append((k, v))
 
+    netloc = parsed.netloc
+    if parsed.password is not None and unquote(parsed.password) == password:
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        host_port = f"{host}:{parsed.port}" if parsed.port else host
+        if parsed.username is not None:
+            if username and unquote(parsed.username) == username:
+                masked_u = "{username}"
+            else:
+                masked_u = parsed.username
+            netloc = f"{masked_u}:{{password}}@{host_port}"
+        else:
+            netloc = f":{{password}}@{host_port}"
+
     new_query = urlencode(new_query_pairs, safe="{}") if query_changed else parsed.query
-    return urlunparse((parsed.scheme, parsed.netloc, path, parsed.params, new_query, parsed.fragment))
+    return urlunparse((parsed.scheme, netloc, path, parsed.params, new_query, parsed.fragment))
 
 
 def resolve_playable_url(
@@ -455,8 +470,8 @@ def resolve_playable_url(
                     path_segments.insert(route_idx + 2, enc_pwd)
                 elif _matches_user(path_segments[route_idx + 1]):
                     path_segments.insert(route_idx + 2, enc_pwd)
-            # Caso C: .../<type>/<stream_id> (faltando usuario e senha)
-            elif tail_len == 2 and username:
+            # Caso C: .../<type>/<stream_id> (faltando usuario e senha, desde que nao estejam no userinfo)
+            elif tail_len == 2 and username and not parsed.password:
                 path_segments.insert(route_idx + 1, enc_user)
                 path_segments.insert(route_idx + 2, enc_pwd)
         else:
