@@ -3,25 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mirmidown IPTV — Player IPTV Gratuito e Open Source para Windows</title>
-  <meta name="description" content="Player IPTV desktop gratuito e open source para Windows com libmpv (aceleração GPU), interface WebView2, suporte a M3U e Xtream Codes, Timeshift, PiP e busca ultrarrápida. Disponível em instalador e versão portátil." />
-  <meta name="keywords" content="Mirmidown IPTV, player IPTV Windows, IPTV open source, libmpv, WebView2, M3U, M3U8, Xtream Codes, IPTV portátil, Timeshift, PiP" />
+  <title>Mirmidown IPTV — Player IPTV Desktop para Windows com Triagem em Lote e Foco em Segurança</title>
+  <meta name="description" content="Player IPTV desktop gratuito e open source para Windows 10/11 (x64) com motor nativo libmpv (GPU), WebView2, análise e triagem automatizada em lote de listas M3U/Xtream, camadas reais de segurança e privacidade. Disponível em instalador e versão portátil." />
+  <meta name="keywords" content="Mirmidown IPTV, player IPTV Windows, IPTV open source, libmpv, WebView2, M3U, M3U8, Xtream Codes, triagem em lote, IPTV portátil, segurança IPTV, Timeshift, PiP" />
   <meta name="author" content="Diego Mendes (diegobfr07)" />
   <meta name="robots" content="index, follow" />
-  <meta name="theme-color" content="#070508" />
+  <meta name="theme-color" content="#090D14" />
   <link rel="canonical" href="https://diegobfr07.github.io/MirmidownIPTV/" />
   <link rel="icon" type="image/x-icon" href="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/mirmidown.ico" />
 
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
-  <meta property="og:title" content="Mirmidown IPTV — Player IPTV Open Source para Windows" />
-  <meta property="og:description" content="Reprodutor IPTV moderno com libmpv (GPU), WebView2, M3U/Xtream Codes, Timeshift, PiP, busca instantânea e foco total em privacidade." />
+  <meta property="og:title" content="Mirmidown IPTV — Player IPTV Desktop com Triagem em Lote e Segurança Auditável" />
+  <meta property="og:description" content="Software desktop gratuito e open source para Windows com libmpv (GPU), WebView2, triagem paralela de fontes M3U/Xtream, zero telemetria e verificação SHA-256." />
   <meta property="og:url" content="https://diegobfr07.github.io/MirmidownIPTV/" />
   <meta property="og:image" content="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png" />
 
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Mirmidown IPTV — Player IPTV Open Source para Windows" />
-  <meta name="twitter:description" content="Player IPTV gratuito para Windows com libmpv, WebView2, M3U, Xtream Codes, Timeshift e PiP." />
+  <meta name="twitter:title" content="Mirmidown IPTV — Player IPTV Desktop para Windows" />
+  <meta name="twitter:description" content="Reprodução nativa libmpv, triagem automatizada em lote de M3U/Xtream, zero telemetria, código aberto MIT e hashes SHA-256 verificáveis." />
   <meta name="twitter:image" content="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png" />
 
   <script type="application/ld+json">
@@ -50,746 +50,2854 @@
 
   <style>
     :root {
-      --bg: #070508;
-      --surface: rgba(18, 12, 16, 0.72);
-      --surface-strong: rgba(24, 15, 20, 0.84);
-      --border: rgba(249, 115, 22, 0.22);
-      --border-hover: rgba(245, 158, 11, 0.56);
-      --text: #faf5f2;
-      --muted: #c8b8b2;
-      --crimson: #dc2626;
-      --orange: #f97316;
-      --gold: #f59e0b;
-      --green: #10b981;
+      --bg: #090D14;
+      --bg-elevated: #0D121C;
+      --surface: rgba(16, 22, 34, 0.78);
+      --surface-strong: #111826;
+      --surface-inset: #0B101A;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #F1F5F9;
+      --text-secondary: #CBD5E1;
+      --muted: #94A3B8;
+      --accent-purple: #8B5CF6;
+      --accent-purple-soft: rgba(139, 92, 246, 0.14);
+      --accent-purple-border: rgba(139, 92, 246, 0.36);
+      --accent-cyan: #22D3EE;
+      --accent-cyan-soft: rgba(34, 211, 238, 0.10);
+      --accent-cyan-border: rgba(34, 211, 238, 0.32);
+      --status-green: #10B981;
+      --status-green-soft: rgba(16, 185, 129, 0.11);
+      --status-green-border: rgba(16, 185, 129, 0.32);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Inter", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+      --nav-height: 64px;
+      --container-max: 1180px;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
     html {
       color-scheme: dark;
       background-color: var(--bg);
+      scroll-behavior: smooth;
+      scroll-padding-top: calc(var(--nav-height) + 20px);
     }
 
     body {
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(circle at 16% 12%, rgba(220, 38, 38, 0.22), transparent 40%),
-        radial-gradient(circle at 84% 10%, rgba(249, 115, 22, 0.16), transparent 36%),
-        radial-gradient(circle at 50% 94%, rgba(245, 158, 11, 0.12), transparent 46%),
-        linear-gradient(180deg, #090507 0%, #070508 55%, #050305 100%);
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(139, 92, 246, 0.11), transparent 60%),
+        radial-gradient(ellipse 70% 45% at 88% 0%, rgba(34, 211, 238, 0.07), transparent 55%);
       color: var(--text);
-      min-height: 100vh;
       line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
 
-    #fx-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 0;
-      display: block;
+    a {
+      color: inherit;
     }
 
-    #toy-layer {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 20;
+    :focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
       overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
 
-    #toy-pendant {
-      position: fixed;
-      left: 0;
-      top: 0;
-      width: 0;
-      height: 0;
-      pointer-events: none;
-      opacity: 0;
-      transform-origin: 0 0;
-      transition: opacity 0.22s ease;
-      will-change: transform, opacity;
-    }
-
-    #toy-pendant.visible {
-      opacity: 1;
-    }
-
-    #toy-pendant .toy-string {
+    .skip-link {
       position: absolute;
-      left: -0.75px;
-      top: 0;
-      width: 1.5px;
-      height: 24px;
-      border-radius: 999px;
-      background: linear-gradient(180deg, rgba(253, 224, 71, 0.22), rgba(249, 115, 22, 0.85));
-      box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
+      left: -9999px;
+      top: 12px;
+      z-index: 200;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-strong);
+      border: 1px solid var(--accent-cyan);
+      color: var(--text);
+      font-size: 0.875rem;
+      font-weight: 600;
+      text-decoration: none;
     }
 
-    #toy-pendant .toy-logo {
-      position: absolute;
-      left: -20px;
-      top: 22px;
-      width: 40px;
-      height: 40px;
-      object-fit: cover;
-      border-radius: 11px;
-      border: 1px solid rgba(245, 158, 11, 0.62);
-      background: rgba(12, 8, 11, 0.86);
-      box-shadow:
-        0 6px 18px rgba(0, 0, 0, 0.62),
-        0 0 16px rgba(249, 115, 22, 0.42);
-    }
-
-    .toy-item {
-      position: fixed;
-      left: 0;
-      top: 0;
-      font-size: 26px;
-      line-height: 1;
-      user-select: none;
-      pointer-events: none;
-      will-change: transform, opacity;
-      transform-origin: center center;
-      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
-      transition: opacity 0.16s ease;
-    }
-
-    .toy-item.dashing {
-      opacity: 0;
-    }
-
-    .toy-item.toy-flag {
-      filter: drop-shadow(0 4px 12px rgba(245, 158, 11, 0.28));
-    }
-
-    .toy-item.toy-flag.attached {
-      z-index: 21;
-    }
-
-    .toy-item.toy-flee {
-      filter: drop-shadow(0 4px 12px rgba(236, 72, 153, 0.26));
+    .skip-link:focus {
+      left: 16px;
     }
 
     .container {
-      position: relative;
-      z-index: 1;
-      max-width: 1060px;
+      width: 100%;
+      max-width: var(--container-max);
       margin: 0 auto;
-      padding: 48px 20px 84px;
+      padding-inline: 24px;
     }
 
-    .hero {
-      position: relative;
-      text-align: center;
-      padding: 52px 28px 46px;
-      border-radius: 24px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow:
-        0 28px 72px rgba(0, 0, 0, 0.62),
-        0 0 0 1px rgba(245, 158, 11, 0.08) inset,
-        0 0 60px rgba(220, 38, 38, 0.08);
-      overflow: hidden;
+    .icon {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
-    .hero::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(circle at 50% 0%, rgba(249, 115, 22, 0.15), transparent 58%);
-      pointer-events: none;
+    .icon-sm {
+      width: 15px;
+      height: 15px;
     }
 
-    .hero > * {
-      position: relative;
-      z-index: 1;
+    .icon-xs {
+      width: 13px;
+      height: 13px;
     }
 
-    .logo-wrap {
-      position: relative;
+    /* ========== Navbar ========== */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      height: var(--nav-height);
+      background: rgba(9, 13, 20, 0.86);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .nav-inner {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.96rem;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .logo-frame {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 18px;
+      background: #0F1522;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      overflow: hidden;
+      flex-shrink: 0;
     }
 
-    .logo-wrap::before {
-      content: "";
-      position: absolute;
-      width: 158px;
-      height: 158px;
-      border-radius: 50%;
-      background: radial-gradient(
-        circle,
-        rgba(249, 115, 22, 0.42) 0%,
-        rgba(220, 38, 38, 0.22) 45%,
-        transparent 72%
-      );
-      filter: blur(12px);
-      animation: logoPulse 4.2s ease-in-out infinite;
-      pointer-events: none;
+    .logo-frame--nav {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      padding: 2px;
     }
 
-    .logo {
-      position: relative;
-      width: 136px;
-      height: 136px;
+    .logo-frame--hero {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      padding: 4px;
+    }
+
+    .logo-frame img {
+      width: 100%;
+      height: 100%;
       object-fit: contain;
-      filter: drop-shadow(0 0 24px rgba(249, 115, 22, 0.48)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.7));
+      display: block;
     }
 
-    @keyframes logoPulse {
-      0%, 100% {
-        opacity: 0.65;
-        transform: scale(0.95);
-      }
-      50% {
-        opacity: 1;
-        transform: scale(1.08);
-      }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .nav-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 7px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .nav-gh:hover {
+      color: var(--text);
+      background: rgba(148, 163, 184, 0.08);
+      border-color: var(--border);
+    }
+
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-strong);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .mobile-menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: var(--nav-height);
+      background: rgba(11, 16, 26, 0.98);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px 20px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.55);
+    }
+
+    .mobile-menu.open {
+      display: block;
+    }
+
+    .mobile-menu ul {
+      list-style: none;
+      display: grid;
+      gap: 4px;
+    }
+
+    .mobile-menu a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.94rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+    }
+
+    .mobile-menu a:hover {
+      background: rgba(148, 163, 184, 0.08);
+      color: var(--text);
+    }
+
+    .mobile-menu-cta {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* ========== Buttons ========== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      line-height: 1.25;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-sm {
+      padding: 7px 14px;
+      font-size: 0.83rem;
+    }
+
+    .btn-lg {
+      padding: 12px 21px;
+      font-size: 0.94rem;
+    }
+
+    .btn-primary {
+      background: var(--accent-purple);
+      border-color: rgba(196, 181, 253, 0.25);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover {
+      background: #7C3AED;
+    }
+
+    .btn-secondary {
+      background: var(--surface-strong);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      background: #172033;
+      border-color: var(--accent-cyan-border);
+    }
+
+    .btn-subtle {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-secondary);
+    }
+
+    .btn-subtle:hover {
+      background: rgba(148, 163, 184, 0.08);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    /* ========== Badges & Eyebrows ========== */
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent-cyan);
+      margin-bottom: 12px;
+    }
+
+    .eyebrow--purple {
+      color: #C4B5FD;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
     }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      font-size: 12.5px;
-      font-weight: 650;
-      letter-spacing: 0.02em;
-      color: #fde68a;
-      background: rgba(220, 38, 38, 0.18);
-      border: 1px solid rgba(245, 158, 11, 0.42);
-      padding: 6px 15px;
+      gap: 6px;
+      padding: 4px 10px;
       border-radius: 999px;
-      margin-bottom: 18px;
-      box-shadow: 0 0 24px rgba(249, 115, 22, 0.14);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
     }
 
-    h1 {
-      font-size: clamp(2.1rem, 4.8vw, 3.25rem);
-      font-weight: 850;
+    .badge--accent {
+      color: #DDD6FE;
+      background: var(--accent-purple-soft);
+      border-color: var(--accent-purple-border);
+    }
+
+    .badge--green {
+      color: #A7F3D0;
+      background: var(--status-green-soft);
+      border-color: var(--status-green-border);
+    }
+
+    .dot-green {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--status-green);
+      flex-shrink: 0;
+    }
+
+    /* ========== Sections ========== */
+    section {
+      padding-block: 76px;
+    }
+
+    .section-alt {
+      background: rgba(13, 18, 28, 0.65);
+      border-block: 1px solid var(--border);
+    }
+
+    .section-head {
+      max-width: 720px;
+      margin-bottom: 40px;
+    }
+
+    .section-head h2 {
+      font-size: clamp(1.65rem, 3vw, 2.2rem);
+      font-weight: 750;
       letter-spacing: -0.025em;
-      margin-bottom: 14px;
-      background: linear-gradient(135deg, #ffffff 22%, #fde68a 62%, #fb923c 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+      line-height: 1.2;
+      color: var(--text);
+      margin-bottom: 12px;
     }
 
-    .subtitle {
-      max-width: 690px;
-      margin: 0 auto 30px;
-      font-size: 1.06rem;
+    .section-head p {
+      font-size: 1.02rem;
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    /* ========== Hero ========== */
+    .hero {
+      padding-top: 64px;
+      padding-bottom: 72px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 44px;
+      align-items: center;
+    }
+
+    .hero-brand-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .hero-brand-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hero-brand-name {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .hero-brand-sub {
+      font-size: 0.8rem;
       color: var(--muted);
     }
 
-    .subtitle strong {
-      color: #fff7ed;
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
+    .hero h1 {
+      font-size: clamp(2.05rem, 4.1vw, 3.1rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.14;
+      color: var(--text);
       margin-bottom: 18px;
     }
 
-    .btn {
-      position: relative;
+    .hero h1 span {
+      color: #C4B5FD;
+    }
+
+    .hero-lead {
+      font-size: 1.04rem;
+      color: var(--text-secondary);
+      line-height: 1.68;
+      margin-bottom: 26px;
+      max-width: 580px;
+    }
+
+    .hero-lead code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      color: var(--accent-cyan);
+      background: var(--accent-cyan-soft);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .hero-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .hero-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .hero-links a:hover {
+      color: var(--accent-cyan);
+      border-bottom-color: var(--accent-cyan);
+    }
+
+    /* Conceptual Architecture Panel */
+    .arch-panel {
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+    }
+
+    .arch-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .arch-panel-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+      font-family: var(--font-mono);
+    }
+
+    .arch-tag {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 9px;
+      white-space: nowrap;
+    }
+
+    .arch-stack {
+      display: grid;
+      gap: 10px;
+    }
+
+    .arch-node {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+      padding: 12px 13px;
+      border-radius: var(--radius-md);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+    }
+
+    .arch-node--purple {
+      border-color: var(--accent-purple-border);
+    }
+
+    .arch-node--cyan {
+      border-color: var(--accent-cyan-border);
+    }
+
+    .arch-node--green {
+      border-color: var(--status-green-border);
+    }
+
+    .arch-node-ico {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 13px 23px;
-      border-radius: 12px;
-      font-size: 0.96rem;
-      font-weight: 700;
-      text-decoration: none;
-      overflow: hidden;
-      transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+      background: rgba(148, 163, 184, 0.08);
+      color: var(--text-secondary);
     }
 
-    .btn::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: -120%;
-      width: 65%;
-      height: 100%;
-      background: linear-gradient(110deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-      transform: skewX(-18deg);
-      pointer-events: none;
+    .arch-node--purple .arch-node-ico {
+      background: var(--accent-purple-soft);
+      color: #C4B5FD;
     }
 
-    .btn:hover {
-      transform: translateY(-2px);
+    .arch-node--cyan .arch-node-ico {
+      background: var(--accent-cyan-soft);
+      color: var(--accent-cyan);
     }
 
-    .btn:hover::after {
-      left: 145%;
-      transition: left 0.65s ease;
+    .arch-node--green .arch-node-ico {
+      background: var(--status-green-soft);
+      color: var(--status-green);
     }
 
-    .btn-primary {
-      color: #fff;
-      background: linear-gradient(135deg, var(--crimson) 0%, var(--orange) 58%, var(--gold) 100%);
-      box-shadow: 0 12px 28px rgba(220, 38, 38, 0.4), 0 0 22px rgba(249, 115, 22, 0.22);
-      border: 1px solid rgba(253, 224, 71, 0.35);
-    }
-
-    .btn-primary:hover {
-      box-shadow: 0 16px 36px rgba(249, 115, 22, 0.5), 0 0 28px rgba(245, 158, 11, 0.35);
-    }
-
-    .btn-secondary {
-      color: #fff7ed;
-      background: rgba(249, 115, 22, 0.14);
-      border: 1px solid rgba(249, 115, 22, 0.44);
-    }
-
-    .btn-secondary:hover {
-      background: rgba(249, 115, 22, 0.24);
-      border-color: rgba(245, 158, 11, 0.72);
-      box-shadow: 0 10px 24px rgba(249, 115, 22, 0.2);
-    }
-
-    .btn-ghost {
-      color: #fed7aa;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .btn-ghost:hover {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(253, 224, 71, 0.42);
-    }
-
-    .meta-note {
+    .arch-node-title {
       font-size: 0.87rem;
+      font-weight: 650;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+
+    .arch-node-meta {
+      font-size: 0.77rem;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .arch-connector {
+      display: flex;
+      justify-content: center;
+      color: rgba(148, 163, 184, 0.45);
+      line-height: 0;
+      margin-block: -2px;
+    }
+
+    .arch-caption {
+      margin-top: 12px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* ========== Batch Triage Showcase ========== */
+    .triage-shell {
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    .triage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 22px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .triage-scenario {
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+    }
+
+    .triage-scenario strong {
+      color: var(--text);
+    }
+
+    .sim-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .step-card {
+      text-align: left;
+      font-family: inherit;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+    }
+
+    .step-card:hover {
+      border-color: var(--border-strong);
+      background: rgba(20, 29, 44, 0.9);
+    }
+
+    .step-card[aria-pressed="true"],
+    .step-card.is-active {
+      border-color: var(--accent-purple);
+      background: rgba(139, 92, 246, 0.08);
+    }
+
+    .step-card.is-done {
+      border-color: var(--status-green-border);
+    }
+
+    .step-index {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .step-card.is-active .step-index {
+      color: #C4B5FD;
+    }
+
+    .step-card.is-done .step-index {
+      color: var(--status-green);
+    }
+
+    .step-title {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }
+
+    .step-desc {
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .triage-progress {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.12);
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+
+    .triage-progress-fill {
+      height: 100%;
+      width: 25%;
+      background: linear-gradient(90deg, var(--accent-purple), var(--accent-cyan));
+      border-radius: inherit;
+      transition: width 0.35s ease;
+    }
+
+    .triage-detail {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+      gap: 20px;
+      align-items: start;
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+    }
+
+    .triage-detail h3 {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .triage-detail p {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .triage-specs {
+      display: grid;
+      gap: 8px;
+    }
+
+    .triage-spec-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: rgba(148, 163, 184, 0.05);
+      border: 1px solid var(--border);
+    }
+
+    .triage-spec-row span {
       color: var(--muted);
     }
 
-    .meta-note a {
-      color: #fdba74;
+    .triage-spec-row code {
+      font-family: var(--font-mono);
+      color: var(--accent-cyan);
+      font-size: 0.78rem;
     }
 
-    .meta-note code,
-    .card code {
-      color: #fde68a;
-      background: rgba(249, 115, 22, 0.12);
-      border: 1px solid rgba(249, 115, 22, 0.2);
-      border-radius: 5px;
-      padding: 1px 5px;
-      font-size: 0.86em;
+    .triage-disclaimer {
+      margin-top: 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.5;
     }
 
-    .grid {
+    .triage-disclaimer code {
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+    }
+
+    /* ========== Cards Grid (Security / Features / Performance) ========== */
+    .cards-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 18px;
-      margin-top: 30px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .cards-grid--2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .card {
-      position: relative;
-      --mx: 50%;
-      --my: 50%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 22px;
+      border-radius: var(--radius-md);
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 24px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      overflow: hidden;
-      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
-    }
-
-    .card::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(
-        340px circle at var(--mx) var(--my),
-        rgba(249, 115, 22, 0.2),
-        rgba(220, 38, 38, 0.08) 38%,
-        transparent 70%
-      );
-      opacity: 0;
-      transition: opacity 0.25s ease;
-      pointer-events: none;
+      transition: border-color 0.16s ease, background 0.16s ease;
     }
 
     .card:hover {
-      transform: translateY(-4px);
-      border-color: var(--border-hover);
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), 0 0 24px rgba(249, 115, 22, 0.14);
+      border-color: var(--border-strong);
+      background: rgba(19, 27, 42, 0.88);
     }
 
-    .card:hover::before {
-      opacity: 1;
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 11px;
     }
 
-    .card > * {
-      position: relative;
-      z-index: 1;
+    .card-ico {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--accent-purple-soft);
+      border: 1px solid var(--accent-purple-border);
+      color: #C4B5FD;
     }
 
-    .card h2 {
-      font-size: 1.07rem;
+    .card-ico--cyan {
+      background: var(--accent-cyan-soft);
+      border-color: var(--accent-cyan-border);
+      color: var(--accent-cyan);
+    }
+
+    .card-ico--green {
+      background: var(--status-green-soft);
+      border-color: var(--status-green-border);
+      color: var(--status-green);
+    }
+
+    .card h3 {
+      font-size: 0.98rem;
       font-weight: 700;
-      margin-bottom: 8px;
-      color: #ffedd5;
+      color: var(--text);
+      line-height: 1.3;
     }
 
     .card p {
-      font-size: 0.94rem;
+      font-size: 0.89rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+    }
+
+    .card code,
+    .callout code,
+    .dl-card code {
+      font-family: var(--font-mono);
+      font-size: 0.83em;
+      color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.08);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .tech-note {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Callout / Honest note */
+    .callout {
+      margin-top: 22px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent-cyan);
+    }
+
+    .callout--purple {
+      border-left-color: var(--accent-purple);
+    }
+
+    .callout .icon {
+      color: var(--accent-cyan);
+      margin-top: 2px;
+    }
+
+    .callout--purple .icon {
+      color: #C4B5FD;
+    }
+
+    .callout-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .callout p {
+      font-size: 0.87rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+    }
+
+    /* ========== Performance Metrics ========== */
+    .metric-card {
+      padding: 22px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .metric-value span {
+      color: var(--accent-cyan);
+    }
+
+    .metric-label {
+      font-size: 0.9rem;
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    .metric-desc {
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* ========== Transparency & VirusTotal Table ========== */
+    .trust-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .trust-item {
+      padding: 15px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .trust-item strong {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+
+    .trust-item span {
+      font-size: 0.8rem;
       color: var(--muted);
     }
 
-    .verify {
-      margin-top: 30px;
-      padding: 24px;
-      border-radius: 18px;
-      background: var(--surface-strong);
+    .vt-table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius-md);
       border: 1px solid var(--border);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+      background: var(--surface-strong);
+      margin-bottom: 20px;
     }
 
-    .verify h2 {
-      font-size: 1.06rem;
-      color: #ffedd5;
-      margin-bottom: 8px;
+    .vt-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 640px;
+      text-align: left;
+      font-size: 0.86rem;
+    }
+
+    .vt-table th {
+      padding: 12px 16px;
+      font-size: 0.76rem;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.05);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .vt-table td {
+      padding: 14px 16px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    .vt-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+
+    .hash-short {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+
+    .vt-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #A7F3D0;
+      background: var(--status-green-soft);
+      border: 1px solid var(--status-green-border);
+      white-space: nowrap;
+    }
+
+    .vt-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+      color: var(--accent-cyan);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .vt-link:hover {
+      text-decoration: underline;
+    }
+
+    /* PowerShell Verification Box */
+    .verify-box {
+      margin-top: 24px;
+      padding: 24px;
+      border-radius: var(--radius-md);
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+    }
+
+    .verify-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .verify-head h3 {
+      font-size: 1.04rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .verify-sub {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
     }
 
     .cmd-list {
       display: grid;
       gap: 10px;
-      margin-top: 12px;
+      margin-bottom: 16px;
     }
 
     .cmd-row {
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 9px 10px 9px 14px;
-      border-radius: 10px;
-      background: rgba(5, 3, 5, 0.9);
-      border: 1px solid rgba(249, 115, 22, 0.24);
+      padding: 10px 10px 10px 14px;
+      border-radius: var(--radius-sm);
+      background: #070B12;
+      border: 1px solid var(--border);
     }
 
-    pre {
+    .cmd-row pre {
       margin: 0;
       flex: 1;
       min-width: 0;
-      color: #fde68a;
       white-space: pre;
       overflow-x: auto;
       font-size: 0.84rem;
+      color: #E2E8F0;
     }
 
-    pre code {
+    .cmd-row pre code {
+      font-family: var(--font-mono);
       white-space: pre;
-      font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
       background: none;
-      border: none;
       padding: 0;
       color: inherit;
     }
 
     .btn-copy {
       flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       padding: 6px 12px;
-      border-radius: 8px;
-      border: 1px solid rgba(249, 115, 22, 0.44);
-      background: rgba(249, 115, 22, 0.16);
-      color: #ffedd5;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: rgba(148, 163, 184, 0.08);
+      color: var(--text);
+      font-family: inherit;
       font-size: 0.78rem;
-      font-weight: 650;
+      font-weight: 600;
       cursor: pointer;
       transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
     .btn-copy:hover {
-      background: rgba(249, 115, 22, 0.34);
-      border-color: rgba(245, 158, 11, 0.72);
+      background: rgba(148, 163, 184, 0.16);
+      border-color: var(--accent-cyan-border);
     }
 
     .btn-copy.copied {
-      background: rgba(16, 185, 129, 0.24);
-      border-color: rgba(16, 185, 129, 0.6);
-      color: #d1fae5;
+      background: var(--status-green-soft);
+      border-color: var(--status-green-border);
+      color: #A7F3D0;
     }
 
-    .fx-controls {
-      position: fixed;
-      right: 18px;
-      bottom: 18px;
-      z-index: 30;
-      display: inline-flex;
-      align-items: center;
+    .official-hashes {
+      display: grid;
       gap: 8px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
     }
 
-    #fx-toggle,
-    #toy-toggle {
+    .official-hash-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px 12px;
+      font-size: 0.78rem;
+    }
+
+    .official-hash-row strong {
+      color: var(--text-secondary);
+      min-width: 245px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+
+    .official-hash-row code {
+      font-family: var(--font-mono);
+      color: #A7F3D0;
+      word-break: break-all;
+      font-size: 0.76rem;
+    }
+
+    /* ========== Download Cards ========== */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .dl-card {
+      display: flex;
+      flex-direction: column;
+      padding: 28px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      gap: 16px;
+    }
+
+    .dl-card--featured {
+      border-color: var(--accent-purple-border);
+    }
+
+    .dl-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dl-card h3 {
+      font-size: 1.2rem;
+      font-weight: 750;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .dl-file {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--accent-cyan);
+    }
+
+    .dl-size {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      white-space: nowrap;
+    }
+
+    .dl-list {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+      font-size: 0.89rem;
+      color: var(--text-secondary);
+    }
+
+    .dl-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+    }
+
+    .dl-list .icon {
+      color: var(--accent-cyan);
+      margin-top: 3px;
+    }
+
+    .dl-action-group {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .vt-pill {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 7px;
-      padding: 8px 13px;
-      border-radius: 999px;
-      border: 1px solid rgba(249, 115, 22, 0.34);
-      background: rgba(14, 9, 12, 0.76);
-      color: #ffedd5;
-      font-family: inherit;
-      font-size: 0.78rem;
-      font-weight: 650;
-      cursor: pointer;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
-    }
-
-    #fx-toggle:hover,
-    #toy-toggle:hover {
-      transform: translateY(-1px);
-      border-color: rgba(245, 158, 11, 0.72);
-      background: rgba(28, 16, 20, 0.9);
-    }
-
-    #fx-toggle .fx-dot,
-    #toy-toggle .fx-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #9ca3af;
-      transition: background 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    #fx-toggle[data-mode="christmas"] .fx-dot {
-      background: #e0f2fe;
-      box-shadow: 0 0 8px rgba(186, 230, 253, 0.9);
-    }
-
-    #fx-toggle[data-mode="embers"] .fx-dot {
-      background: #fb923c;
-      box-shadow: 0 0 10px rgba(249, 115, 22, 0.95);
-    }
-
-    #toy-toggle[data-enabled="true"] .fx-dot {
-      background: #f59e0b;
-      box-shadow: 0 0 10px rgba(245, 158, 11, 0.95);
-    }
-
-    footer {
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.79rem;
+      font-weight: 600;
+      color: #D1FAE5;
+      background: var(--status-green-soft);
+      border: 1px solid var(--status-green-border);
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
       text-align: center;
-      margin-top: 42px;
-      color: var(--muted);
-      font-size: 0.88rem;
     }
 
-    footer a {
-      color: #fdba74;
+    .vt-pill:hover {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.55);
+    }
+
+    .vt-pill .icon-shield {
+      color: var(--status-green);
+    }
+
+    .vt-pill .icon-ext {
+      color: #6EE7B7;
+      opacity: 0.9;
+    }
+
+    .dl-hash {
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      word-break: break-all;
+      line-height: 1.5;
+    }
+
+    .dl-hash strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .dl-footnote {
+      margin-top: 18px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.55;
+      text-align: center;
+      max-width: 820px;
+      margin-inline: auto;
+    }
+
+    /* ========== Legal & Footer ========== */
+    .legal-box {
+      padding: 20px 22px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+
+    .legal-box h2 {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .legal-box p {
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--bg-elevated);
+      padding-block: 44px 48px;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 0.8fr));
+      gap: 32px;
+      margin-bottom: 28px;
+    }
+
+    .footer-brand p {
+      margin-top: 10px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      max-width: 380px;
+      line-height: 1.6;
+    }
+
+    .footer-col h3 {
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .footer-col ul {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+      font-size: 0.86rem;
+    }
+
+    .footer-col a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .footer-col a:hover {
+      color: var(--text);
+    }
+
+    .footer-bottom {
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px 24px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .footer-bottom a {
+      color: var(--text-secondary);
       text-decoration: none;
     }
 
-    footer a:hover {
+    .footer-bottom a:hover {
+      color: var(--accent-cyan);
       text-decoration: underline;
     }
 
-    @media (max-width: 640px) {
-      .container {
-        padding: 28px 14px 76px;
+    /* Optional subtle reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ========== Responsive ========== */
+    @media (max-width: 1024px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 32px;
       }
 
-      .hero {
-        padding: 36px 18px 32px;
+      .steps-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .cmd-row {
-        gap: 8px;
+      .cards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .fx-controls {
-        right: 12px;
-        bottom: 12px;
+      .trust-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
 
-    @media (max-width: 899px), (pointer: coarse) {
-      #toy-layer,
-      #toy-toggle {
-        display: none !important;
+    @media (max-width: 860px) {
+      .nav-links,
+      .nav-actions {
+        display: none;
+      }
+
+      .nav-toggle {
+        display: inline-flex;
+      }
+
+      .triage-detail {
+        grid-template-columns: 1fr;
+      }
+
+      .dl-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .footer-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding-inline: 16px;
+      }
+
+      section {
+        padding-block: 54px;
+      }
+
+      .hero {
+        padding-top: 40px;
+        padding-bottom: 48px;
+      }
+
+      .steps-grid,
+      .cards-grid,
+      .cards-grid--2,
+      .trust-strip,
+      .footer-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .triage-shell,
+      .dl-card,
+      .verify-box {
+        padding: 18px;
+      }
+
+      .hero-ctas .btn {
+        width: 100%;
+      }
+
+      .official-hash-row strong {
+        min-width: 0;
+        width: 100%;
+      }
+
+      .vt-pill {
+        font-size: 0.74rem;
+        padding: 8px 9px;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .logo-wrap::before {
-        animation: none;
+      html {
+        scroll-behavior: auto;
       }
 
-      .btn::after {
-        display: none;
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
       }
 
-      .card,
-      .btn {
-        transition: none;
+      .reveal {
+        opacity: 1 !important;
+        transform: none !important;
       }
     }
 
+    /* ========== Print ========== */
     @media print {
-      body {
-        background: #070508;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
+      @page {
+        margin: 14mm;
       }
 
-      #fx-canvas,
-      #toy-layer,
-      .fx-controls,
-      #fx-toggle,
-      #toy-toggle,
-      .btn-copy {
+      body {
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+        font-size: 10pt;
+      }
+
+      .site-header,
+      .mobile-menu,
+      .nav-toggle,
+      .skip-link,
+      .sim-controls,
+      .btn-copy,
+      .hero-ctas,
+      .dl-action-group .btn {
         display: none !important;
       }
 
-      .hero,
+      .section-alt,
+      .site-footer,
+      .arch-panel,
+      .triage-shell,
       .card,
-      .verify {
+      .metric-card,
+      .trust-item,
+      .verify-box,
+      .dl-card,
+      .callout,
+      .legal-box,
+      .vt-table-wrap,
+      .step-card,
+      .triage-detail,
+      .arch-node,
+      .cmd-row {
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+        border-color: #CBD5E1 !important;
+        box-shadow: none !important;
+      }
+
+      h1, h2, h3, p, li, td, th, strong, code, span, a {
+        color: #0F172A !important;
+      }
+
+      .badge,
+      .vt-status,
+      .vt-pill {
+        border-color: #64748B !important;
+        background: #F8FAFC !important;
+        color: #0F172A !important;
+      }
+
+      section {
+        padding-block: 16px;
+      }
+
+      .reveal {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+
+      .card,
+      .metric-card,
+      .step-card,
+      .dl-card,
+      .verify-box,
+      .callout,
+      .vt-table-wrap,
+      .legal-box,
+      .arch-panel {
         break-inside: avoid;
         page-break-inside: avoid;
+      }
+
+      .cmd-row pre {
+        white-space: pre-wrap;
+        word-break: break-all;
       }
     }
   </style>
 </head>
 <body>
-  <canvas id="fx-canvas" aria-hidden="true"></canvas>
-  <div id="toy-layer" aria-hidden="true"></div>
+  <a class="skip-link" href="#conteudo-principal">Pular para o conteúdo principal</a>
 
-  <main class="container">
-    <section class="hero">
-      <div class="logo-wrap">
-        <img
-          class="logo"
-          src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
-          alt="Logo Mirmidown IPTV"
-        />
-      </div>
-      <div>
-        <span class="badge">Release v2.0.0 · Windows 10/11 (x64) · MIT Open Source</span>
-      </div>
-      <h1>Mirmidown IPTV</h1>
-      <p class="subtitle">
-        Player IPTV desktop gratuito e open source para Windows, com reprodução nativa <strong>libmpv</strong> (aceleração GPU), interface moderna em <strong>WebView2</strong>, suporte a <strong>M3U / M3U8</strong> e <strong>Xtream Codes</strong>, Timeshift, PiP e busca ultrarrápida.
-      </p>
-      <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Setup_v2.0.0.exe">
-          Baixar Instalador (Setup v2.0.0)
-        </a>
-        <a class="btn btn-secondary" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Portatil_v2.0.0.zip">
-          Baixar Versão Portátil (.zip)
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/diegobfr07/MirmidownIPTV">
-          Ver código no GitHub
-        </a>
-      </div>
-      <p class="meta-note">
-        Instalação por usuário (sem exigir admin) · Versão portátil com pasta <code>Dados/</code> 100% vazia ·
-        <a href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
-      </p>
-    </section>
+  <!-- Navbar fixa discreta -->
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#topo" aria-label="Mirmidown IPTV — Início">
+        <span class="logo-frame logo-frame--nav">
+          <img
+            src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
+            alt="Logo Mirmidown IPTV"
+            width="26"
+            height="26"
+          />
+        </span>
+        <span>Mirmidown IPTV</span>
+      </a>
 
-    <section class="grid" aria-label="Principais recursos">
-      <article class="card">
-        <h2>Engine libmpv + GPU</h2>
-        <p>Decodificação nativa fluida para HLS, MPEG-TS, filmes e séries com aceleração por hardware e isolamento <code>config=False</code>.</p>
-      </article>
-      <article class="card">
-        <h2>M3U / M3U8 e Xtream Codes</h2>
-        <p>Importação por URL, arquivo local ou colagem em lote com validação automática, triagem e política TLS/SSL configurável por fonte.</p>
-      </article>
-      <article class="card">
-        <h2>Timeshift, PiP e Mini Player</h2>
-        <p>Pause transmissões ao vivo, use janela flutuante PiP (com ocultação em segundo plano mantendo o áudio) e atalhos completos de teclado.</p>
-      </article>
-      <article class="card">
-        <h2>Busca instantânea</h2>
-        <p>Índice SQLite pré-normalizado (<code>search_norm</code>) com resposta em milissegundos mesmo em catálogos acima de 150.000 itens.</p>
-      </article>
-      <article class="card">
-        <h2>Segurança e privacidade</h2>
-        <p>Zero telemetria externa, senhas no Windows Credential Manager, mascaramento no SQLite/logs e proteção contra DNS rebinding, SVG e SSRF.</p>
-      </article>
-      <article class="card">
-        <h2>Código aberto e auditável</h2>
-        <p>Licença MIT, dependências fixadas com <code>pip-audit</code> limpo, verificação SHA-256 da <code>libmpv-2.dll</code> e 175 testes automatizados.</p>
-      </article>
-    </section>
+      <nav aria-label="Navegação principal">
+        <ul class="nav-links">
+          <li><a href="#diferencial">Diferencial</a></li>
+          <li><a href="#seguranca">Segurança</a></li>
+          <li><a href="#recursos">Recursos</a></li>
+          <li><a href="#desempenho">Desempenho</a></li>
+          <li><a href="#transparencia">Transparência</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
+      </nav>
 
-    <section class="verify">
-      <h2>Verificar integridade dos arquivos (PowerShell)</h2>
-      <p class="meta-note">Compare o hash calculado localmente com o arquivo oficial <code>SHA256SUMS.txt</code>:</p>
-      <div class="cmd-list">
-        <div class="cmd-row">
-          <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe</code></pre>
-          <button type="button" class="btn-copy" data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe">Copiar</button>
+      <div class="nav-actions">
+        <a class="nav-gh" href="https://github.com/diegobfr07/MirmidownIPTV" aria-label="Repositório no GitHub">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="#download">Baixar v2.0.0</a>
+      </div>
+
+      <button
+        type="button"
+        class="nav-toggle"
+        id="nav-toggle"
+        aria-label="Abrir menu de navegação"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+      >
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <line x1="4" y1="17" x2="20" y2="17" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="mobile-menu" class="mobile-menu" aria-label="Menu mobile">
+      <ul>
+        <li><a href="#diferencial">Diferencial</a></li>
+        <li><a href="#seguranca">Segurança</a></li>
+        <li><a href="#recursos">Recursos</a></li>
+        <li><a href="#desempenho">Desempenho</a></li>
+        <li><a href="#transparencia">Transparência</a></li>
+        <li><a href="#download">Download</a></li>
+      </ul>
+      <div class="mobile-menu-cta">
+        <a class="btn btn-primary" href="#download">Baixar v2.0.0</a>
+        <a class="btn btn-subtle" href="https://github.com/diegobfr07/MirmidownIPTV">Ver código no GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo-principal">
+    <!-- Hero -->
+    <section id="topo" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-brand-row">
+            <span class="logo-frame logo-frame--hero">
+              <img
+                src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
+                alt="Logo oficial do Mirmidown IPTV"
+                width="40"
+                height="40"
+              />
+            </span>
+            <div class="hero-brand-meta">
+              <span class="hero-brand-name">Mirmidown IPTV</span>
+              <span class="hero-brand-sub">Software desktop independente · Diego Mendes</span>
+            </div>
+          </div>
+
+          <div class="badge-row" aria-label="Resumo técnico">
+            <span class="badge badge--accent">v2.0.0</span>
+            <span class="badge">Windows 10/11 (x64)</span>
+            <span class="badge">MIT Open Source</span>
+            <span class="badge badge--green">
+              <span class="dot-green" aria-hidden="true"></span>
+              Zero telemetria
+            </span>
+          </div>
+
+          <h1>Player IPTV desktop com <span>triagem em lote</span> e segurança auditável.</h1>
+
+          <p class="hero-lead">
+            Uma plataforma desktop para Windows que une reprodução nativa via <code>libmpv</code> (aceleração GPU) e interface <code>WebView2</code> ao processamento automatizado de grandes volumes de fontes M3U/Xtream — com camadas reais de defesa, privacidade local e código aberto.
+          </p>
+
+          <div class="hero-ctas">
+            <a class="btn btn-primary btn-lg" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Setup_v2.0.0.exe">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+              <span>Baixar Instalador (Setup v2.0.0)</span>
+            </a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Portatil_v2.0.0.zip">
+              <span>Versão Portátil (.zip)</span>
+            </a>
+          </div>
+
+          <div class="hero-links">
+            <a href="https://github.com/diegobfr07/MirmidownIPTV">
+              <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+              <span>Código no GitHub</span>
+            </a>
+            <a href="#verificacao">
+              <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+                <polyline points="9 12 11 14 15 10" />
+              </svg>
+              <span>Verificar SHA-256</span>
+            </a>
+            <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/SECURITY.md">
+              <span>Política de Segurança</span>
+            </a>
+          </div>
         </div>
-        <div class="cmd-row">
-          <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
-          <button type="button" class="btn-copy" data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip">Copiar</button>
+
+        <aside class="arch-panel" aria-label="Ilustração conceitual da arquitetura">
+          <div class="arch-panel-head">
+            <span class="arch-panel-title">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="3" y1="9" x2="21" y2="9" />
+                <line x1="8" y1="14" x2="16" y2="14" />
+              </svg>
+              <span>pipeline.arquitetura</span>
+            </span>
+            <span class="arch-tag">Ilustração conceitual</span>
+          </div>
+
+          <div class="arch-stack">
+            <div class="arch-node arch-node--purple">
+              <div class="arch-node-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" />
+                  <polyline points="14 3 14 9 20 9" />
+                </svg>
+              </div>
+              <div>
+                <div class="arch-node-title">1. Entrada em lote</div>
+                <div class="arch-node-meta">URL · Arquivo local · Colagem em lote<br />deduplicate_candidates()</div>
+              </div>
+            </div>
+
+            <div class="arch-connector" aria-hidden="true">
+              <svg class="icon icon-sm" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="8 15 12 19 16 15" />
+              </svg>
+            </div>
+
+            <div class="arch-node arch-node--cyan">
+              <div class="arch-node-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M4 12h4l3-7 4 14 3-7h2" />
+                </svg>
+              </div>
+              <div>
+                <div class="arch-node-title">2. Triagem paralela em memória</div>
+                <div class="arch-node-meta">12 workers · Timeout 5s · Sonda anti-401<br />Política TLS por fonte (allow_insecure_tls)</div>
+              </div>
+            </div>
+
+            <div class="arch-connector" aria-hidden="true">
+              <svg class="icon icon-sm" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="8 15 12 19 16 15" />
+              </svg>
+            </div>
+
+            <div class="arch-node arch-node--green">
+              <div class="arch-node-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              </div>
+              <div>
+                <div class="arch-node-title">3. Persistência e credenciais</div>
+                <div class="arch-node-meta">SQLite (search_norm) · Sem pendentes<br />Windows Credential Manager + logs mascarados</div>
+              </div>
+            </div>
+
+            <div class="arch-connector" aria-hidden="true">
+              <svg class="icon icon-sm" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="8 15 12 19 16 15" />
+              </svg>
+            </div>
+
+            <div class="arch-node">
+              <div class="arch-node-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <polygon points="6 4 20 12 6 20 6 4" />
+                </svg>
+              </div>
+              <div>
+                <div class="arch-node-title">4. Reprodução e servidor local isolados</div>
+                <div class="arch-node-meta">libmpv (config=False) · LocalAssetServer 127.0.0.1<br />Host estrito · Guarda SSRF contextual · Anti-SVG</div>
+              </div>
+            </div>
+          </div>
+
+          <p class="arch-caption">Representação estrutural do pipeline real do aplicativo (não é captura de tela).</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Diferencial: Análise e Triagem em Lote -->
+    <section id="diferencial" class="section-alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow eyebrow--purple">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M3 12h12M3 18h8" />
+            </svg>
+            <span>O Diferencial</span>
+          </span>
+          <h2>Análise e triagem automatizada em lote</h2>
+          <p>
+            Em vez de testar fontes uma a uma manualmente, importe um arquivo ou colagem com grande volume de entradas (por exemplo, até 10.000 entradas como cenário ilustrativo de uso). O Mirmidown IPTV processa, valida e organiza apenas o que está operacional sem poluir seu banco de dados.
+          </p>
+        </div>
+
+        <div class="triage-shell reveal">
+          <div class="triage-toolbar">
+            <div class="triage-scenario">
+              <strong>Pipeline real:</strong> clique em qualquer etapa ou execute a demonstração interativa do fluxo de triagem.
+            </div>
+            <div class="sim-controls">
+              <button type="button" class="btn btn-secondary btn-sm" id="sim-run" aria-label="Simular fluxo de triagem em lote">
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="6 4 20 12 6 20 6 4" />
+                </svg>
+                <span>Simular fluxo</span>
+              </button>
+              <button type="button" class="btn btn-subtle btn-sm" id="sim-reset" aria-label="Reiniciar demonstração">
+                <span>Reiniciar</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="steps-grid" role="group" aria-label="Etapas do fluxo de triagem em lote">
+            <button type="button" class="step-card is-active" data-step="0" aria-pressed="true">
+              <span class="step-index">ETAPA 01</span>
+              <div class="step-title">Importação em lote</div>
+              <p class="step-desc">URL, arquivo local ou texto colado com deduplicação automática antes da rede.</p>
+            </button>
+
+            <button type="button" class="step-card" data-step="1" aria-pressed="false">
+              <span class="step-index">ETAPA 02</span>
+              <div class="step-title">Validação e política TLS/SSL</div>
+              <p class="step-desc">Testa credenciais e TLS por fonte com 12 workers paralelos e sonda real de stream.</p>
+            </button>
+
+            <button type="button" class="step-card" data-step="2" aria-pressed="false">
+              <span class="step-index">ETAPA 03</span>
+              <div class="step-title">Triagem em segundo plano</div>
+              <p class="step-desc">Descarta falhas, contas expiradas ou lotadas sem gravar registros pendentes.</p>
+            </button>
+
+            <button type="button" class="step-card" data-step="3" aria-pressed="false">
+              <span class="step-index">ETAPA 04</span>
+              <div class="step-title">Organização pronta para uso</div>
+              <p class="step-desc">Ativa automaticamente a primeira fonte operacional no topo de Listas e Favoritos.</p>
+            </button>
+          </div>
+
+          <div class="triage-progress" aria-hidden="true">
+            <div class="triage-progress-fill" id="triage-progress-fill"></div>
+          </div>
+
+          <div class="triage-detail" id="triage-detail" aria-live="polite">
+            <div>
+              <h3 id="triage-detail-title">1. Importação em lote sem trabalho manual</h3>
+              <p id="triage-detail-desc">
+                Adicione listas por URL, arquivo local ou colagem direta. Antes de abrir qualquer conexão, o gerenciador executa deduplicação para evitar testar entradas repetidas em arquivos extensos.
+              </p>
+            </div>
+            <div class="triage-specs" id="triage-detail-specs">
+              <div class="triage-spec-row"><span>Entradas</span><code>URL / Arquivo / Texto</code></div>
+              <div class="triage-spec-row"><span>Deduplicação</span><code>deduplicate_candidates()</code></div>
+              <div class="triage-spec-row"><span>Persistência inicial</span><code>Zero registros pending</code></div>
+            </div>
+          </div>
+
+          <p class="triage-disclaimer">
+            Fluxo ilustrativo baseado na implementação real (<code>triage_and_stream_import</code> em <code>app/services/source_manager.py</code> e <code>source_validator.py</code>). O cenário de até 10.000 entradas é exemplo de uso e não representa benchmark medido.
+          </p>
         </div>
       </div>
     </section>
 
-    <footer>
-      <p>
-        Desenvolvido por <strong>Diego Mendes</strong> (<a href="https://github.com/diegobfr07">@diegobfr07</a>) ·
-        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/SECURITY.md">Segurança</a> ·
-        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/CHANGELOG.md">Changelog</a> ·
-        <a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/LICENSE">Licença MIT</a>
-      </p>
-      <p style="margin-top:8px;font-size:0.8rem;">
-        Aviso: o Mirmidown IPTV é apenas um reprodutor de mídia e não fornece, hospeda nem comercializa canais ou listas IPTV.
-      </p>
-    </footer>
+    <!-- Segurança e Privacidade -->
+    <section id="seguranca">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+            </svg>
+            <span>Segurança e Privacidade</span>
+          </span>
+          <h2>Camadas reais de defesa no desktop</h2>
+          <p>
+            Aplicativos desktop híbridos que consomem listas e capas externas precisam tratar toda entrada de rede como não confiável. O Mirmidown IPTV aplica mitigações verificáveis no código-fonte — sem prometer segurança absoluta.
+          </p>
+        </div>
+
+        <div class="cards-grid reveal">
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                  <circle cx="7" cy="7" r="1" />
+                </svg>
+              </span>
+              <h3>Mitigação contra DNS rebinding</h3>
+            </div>
+            <p>O servidor HTTP local escuta exclusivamente em loopback com porta efêmera e valida estritamente o header <code>Host</code> antes de atender qualquer requisição.</p>
+            <span class="tech-note">app/desktop/local_server.py · 127.0.0.1:0 · 127.0.0.1 / localhost / [::1]</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                </svg>
+              </span>
+              <h3>Guarda SSRF contextual e redirects</h3>
+            </div>
+            <p>Bloqueia loopback, link-local e endereços não especificados na URL inicial e em cada salto de redirect em <code>/thumb</code>, caches de imagem e Wikipedia, preservando proxies LAN (RFC 1918) e streams IPTV.</p>
+            <span class="tech-note">app/core/net_guard.py · build_ssrf_request_hook()</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="m21 15-5-5L5 21" />
+                </svg>
+              </span>
+              <h3>Bloqueio de SVG e sandbox em /thumb</h3>
+            </div>
+            <p>Aceita apenas imagens raster (PNG, JPEG, WebP, GIF), rejeita SVG/HTML/XML, envia <code>nosniff</code> e <code>CSP: sandbox</code>, aplica cache negativo de 30 min e limita imagens a 25 MP contra decompression bombs.</p>
+            <span class="tech-note">thumb_cache_service.py · image_cache.py · isSafeImgSrc (bloqueia //...)</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--green" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              </span>
+              <h3>Windows Credential Manager</h3>
+            </div>
+            <p>Credenciais de fontes ficam protegidas no cofre nativo do sistema operacional via <code>keyring</code>, em vez de serem gravadas em texto simples no banco SQLite.</p>
+            <span class="tech-note">app/core/credentials.py · keyring (Windows Credential Manager)</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M17.9 17.9A10 10 0 0 1 12 20c-7 0-11-8-11-8a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
+              </span>
+              <h3>Mascaramento no SQLite, logs e reset</h3>
+            </div>
+            <p>Oculta senhas (inclusive <code>user:pass@host</code>) no SQLite restaurando em memória sem afetar tokens efêmeros. Logs sanitizam rotas Xtream, mensagens interpoladas e tracebacks; o reset trunca o log sem erro de lock.</p>
+            <span class="tech-note">credentials.py · logging_config.py (_SanitizingFilter) · factory_reset()</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+              </span>
+              <h3>Isolamento do libmpv (config=False)</h3>
+            </div>
+            <p>Impede que um arquivo <code>mpv.conf</code> externo instalado no computador altere opções de segurança, rede ou comportamento do player embutido.</p>
+            <span class="tech-note">app/services/playback_service.py · config=False</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--green" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+                  <polyline points="9 12 11 14 15 10" />
+                </svg>
+              </span>
+              <h3>Integridade da libmpv-2.dll</h3>
+            </div>
+            <p>O script de empacotamento para Windows verifica automaticamente o hash SHA-256 esperado da biblioteca nativa antes de gerar o executável.</p>
+            <span class="tech-note">scripts/build_windows.ps1 · Get-FileHash SHA256</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8M2 12h4m12 0h4" />
+                  <circle cx="12" cy="12" r="4" />
+                </svg>
+              </span>
+              <h3>Política TLS/SSL por fonte</h3>
+            </div>
+            <p>Cada fonte possui a opção explícita <em>“Permitir SSL autoassinado/expirado”</em>. Consultas públicas à Wikipedia PT-BR mantêm <code>verify=True</code> obrigatório.</p>
+            <span class="tech-note">database.py (SCHEMA_VERSION=6) · allow_insecure_tls · metadata_service.py</span>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--green" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+                  <polyline points="9 8 12 5 15 8" />
+                  <line x1="12" y1="5" x2="12" y2="15" />
+                  <line x1="4" y1="4" x2="20" y2="20" />
+                </svg>
+              </span>
+              <h3>Zero telemetria e auditoria de pacotes</h3>
+            </div>
+            <p>Nenhuma estatística de uso, lista ou histórico é enviada para o autor ou terceiros. Dependências Python são fixadas, sem CVEs conhecidas no <code>pip-audit</code>, e caminhos locais passam por validação segura.</p>
+            <span class="tech-note">requirements*.txt · app/core/security.py (resolve_safe_path)</span>
+          </article>
+        </div>
+
+        <div class="callout reveal">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <div>
+            <div class="callout-title">Nota de engenharia sobre defesa em profundidade</div>
+            <p>
+              Nenhuma mitigação individual garante proteção absoluta. Estes controles operam em conjunto para reduzir a superfície de ataque (DNS rebinding, SSRF em metadados/imagens, SVG malicioso, decompression bombs e vazamento acidental de credenciais em disco ou logs), enquanto preservam compatibilidade com servidores IPTV e proxies em rede local.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Recursos -->
+    <section id="recursos" class="section-alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow eyebrow--purple">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="12 2 2 7 12 12 22 7 12 2" />
+              <polyline points="2 17 12 22 22 17" />
+              <polyline points="2 12 12 17 22 12" />
+            </svg>
+            <span>Recursos Principais</span>
+          </span>
+          <h2>Construído para uso diário estável no Windows</h2>
+          <p>
+            Cada componente foi pensado para unir decodificação nativa leve, navegação fluida e controle real sobre reprodução, cache e fila de downloads.
+          </p>
+        </div>
+
+        <div class="cards-grid cards-grid--2 reveal">
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="2" y="4" width="20" height="14" rx="2" />
+                  <line x1="8" y1="21" x2="16" y2="21" />
+                  <line x1="12" y1="18" x2="12" y2="21" />
+                </svg>
+              </span>
+              <h3>Player nativo libmpv + interface WebView2</h3>
+            </div>
+            <p>Reprodução de HLS, MPEG-TS, filmes e séries com aceleração por hardware (<code>auto-safe</code>, <code>d3d11va</code>, <code>auto</code> ou CPU), HUD transparente, menus de áudio/legenda/proporção e spinner circular de buffer com debounce de <code>1000ms</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M4 6h16M4 12h16M4 18h10" />
+                  <circle cx="18" cy="18" r="2" />
+                </svg>
+              </span>
+              <h3>M3U / M3U8, Xtream Codes e sinopses</h3>
+            </div>
+            <p>Importação por URL, arquivo local ou colagem em lote, validação de expiração/conexões e enriquecimento automático de sinopses via API Xtream com fallback para Wikipedia PT-BR em cache SQLite local.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <polyline points="12 7 12 12 8.5 14" />
+                </svg>
+              </span>
+              <h3>Timeshift configurável em disco</h3>
+            </div>
+            <p>Pause e retroceda TV ao vivo com degraus oficiais de <strong>30, 60, 90 ou 120 minutos</strong> (padrão <code>120 min</code> / 2h), teto proporcional automático de <strong>2 GB a 8 GB</strong> e reserva de segurança de <code>1 GB</code> livre no volume.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <rect x="3" y="4" width="18" height="14" rx="2" />
+                  <rect x="12" y="10" width="7" height="6" rx="1" />
+                </svg>
+              </span>
+              <h3>PiP, Mini Player e atalhos de teclado</h3>
+            </div>
+            <p>Janela flutuante PiP com botão <strong><code>—</code></strong> para ocultar em segundo plano mantendo stream e áudio ativos (e <strong><code>X</code></strong> para encerrar). Atalhos unificados: <code>W/S</code> ou setas (volume), <code>A/D</code> ou setas (seek), <code>Espaço</code> (Play/Pause) e <code>M</code> (mudo).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+              </span>
+              <h3>Fila de downloads VOD em tempo real</h3>
+            </div>
+            <p>Downloads assíncronos com pausa e retomada via HTTP <code>Range</code>. Em <strong>Configurações</strong>, ajuste sem reiniciar o app: simultâneos (<code>1</code>, <code>3</code>, <code>5</code> ou <code>Ilimitado</code>, padrão <code>Ilimitado</code>) e limite global de velocidade (<code>1–100 MB/s</code> ou <code>Ilimitado</code>, padrão <code>Ilimitado</code>).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <span class="card-ico card-ico--cyan" aria-hidden="true">
+                <svg class="icon icon-sm" viewBox="0 0 24 24">
+                  <polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2" />
+                </svg>
+              </span>
+              <h3>Organização clara de Listas e Favoritos</h3>
+            </div>
+            <p>Abas dedicadas para <strong>Listas</strong>, <strong>Favoritos</strong> e <strong>Downloads</strong>, mantendo a <strong>Fonte Ativa</strong> (em uso) sempre fixada no topo da tabela com indicador de status e contadores do catálogo no rodapé lateral.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Desempenho e Engenharia -->
+    <section id="desempenho">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <span>Desempenho e Engenharia</span>
+          </span>
+          <h2>Tetos explícitos de memória, disco e validação</h2>
+          <p>
+            Parâmetros e limites conferidos diretamente no código-fonte da versão atual para evitar crescimento descontrolado de RAM, travamentos na busca ou corrupção de cache.
+          </p>
+        </div>
+
+        <div class="cards-grid reveal">
+          <article class="metric-card">
+            <div class="metric-value">150.000<span>+</span></div>
+            <div class="metric-label">Busca indexada (search_norm)</div>
+            <p class="metric-desc">Índice SQLite composto (<code>idx_media_source_type_search</code>) com busca via <code>instr()</code> sem acentos e agrupamento de séries (~20×–32× mais rápido segundo <code>CHANGELOG.md</code>).</p>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-value">256 <span>+ 256 MiB</span></div>
+            <div class="metric-label">Tetos de RAM do demuxer libmpv</div>
+            <p class="metric-desc">Limites rígidos à frente e atrás (<code>DEMUXER_MAX_BYTES_CAP</code> e <code>DEMUXER_MAX_BACK_BYTES_CAP</code>) em <code>playback_service.py</code>.</p>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-value">48 MiB <span>/ 800 MB</span></div>
+            <div class="metric-label">Cache de miniaturas (RAM / SSD)</div>
+            <p class="metric-desc"><code>ImageCache</code> limitado a <code>400</code> itens / <code>48 MiB</code> em memória; <code>ThumbCacheService</code> em WebP (até <code>320px</code>, SHA-256) com teto de <code>800 MB</code> em disco.</p>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-value">950 <span>MB</span></div>
+            <div class="metric-label">Monitoramento ativo RamWatchdog</div>
+            <p class="metric-desc">Lê o <em>Working Set</em> via Win32 <code>psapi.GetProcessMemoryInfo</code> a cada <code>20s</code> e limpa caches ociosos + <code>gc.collect()</code> (cooldown <code>30s</code>) sem cortar o vídeo.</p>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-value">64 <span>MB</span></div>
+            <div class="metric-label">Streaming no PlaylistAnalyzer</div>
+            <p class="metric-desc">Teto de leitura em streaming (<code>MAX_XTREAM_JSON_BYTES</code> e <code>MAX_M3U_STREAM_BYTES</code>) com até <code>3</code> workers em segundo plano.</p>
+          </article>
+
+          <article class="metric-card">
+            <div class="metric-value">175 <span>testes</span></div>
+            <div class="metric-label">Suíte automatizada pytest</div>
+            <p class="metric-desc">Contagem coletada diretamente em <code>tests/</code> cobrindo segurança, contratos, PiP, busca, migrações SQLite e reprodução.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transparência, Integridade e Assinatura -->
+    <section id="transparencia" class="section-alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+              <polyline points="9 12 11 14 15 10" />
+            </svg>
+            <span>Transparência e Integridade</span>
+          </span>
+          <h2>Verificável antes de executar</h2>
+          <p>
+            Todo artefato da Release <code>v2.0.0</code> possui hash SHA-256 oficial, código aberto auditável, commits e tags assinados via SSH e relatórios públicos no VirusTotal.
+          </p>
+        </div>
+
+        <div class="trust-strip reveal">
+          <div class="trust-item">
+            <strong><span class="dot-green" aria-hidden="true"></span>Licença MIT</strong>
+            <span>Código-fonte público no GitHub</span>
+          </div>
+          <div class="trust-item">
+            <strong><span class="dot-green" aria-hidden="true"></span>Assinatura SSH</strong>
+            <span>Commits e tag v2.0.0 com selo Verified</span>
+          </div>
+          <div class="trust-item">
+            <strong><span class="dot-green" aria-hidden="true"></span>pip-audit limpo</strong>
+            <span>Dependências fixadas em requirements*.txt</span>
+          </div>
+          <div class="trust-item">
+            <strong><span class="dot-green" aria-hidden="true"></span>Docs de segurança</strong>
+            <span>SECURITY.md e CHANGELOG.md públicos</span>
+          </div>
+        </div>
+
+        <div class="vt-table-wrap reveal">
+          <table class="vt-table">
+            <thead>
+              <tr>
+                <th scope="col">Artefato oficial (v2.0.0)</th>
+                <th scope="col">Tamanho</th>
+                <th scope="col">VirusTotal (21/12/2026)</th>
+                <th scope="col">SHA-256</th>
+                <th scope="col">Relatório</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">MirmidownIPTV_Setup_v2.0.0.exe</td>
+                <td>73,57 MiB</td>
+                <td>
+                  <span class="vt-status">
+                    <span class="dot-green" aria-hidden="true"></span>
+                    0/67 detecções
+                  </span>
+                </td>
+                <td class="hash-short">fbc87c0835bbb0f9ac06dbc69631483d988365662c2861e8c636df5b8d0f61a3</td>
+                <td>
+                  <a
+                    class="vt-link"
+                    href="https://www.virustotal.com/gui/file/fbc87c0835bbb0f9ac06dbc69631483d988365662c2861e8c636df5b8d0f61a3"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir relatório público do instalador oficial no VirusTotal"
+                  >
+                    <span>Ver</span>
+                    <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                      <polyline points="15 3 21 3 21 9" />
+                      <line x1="10" y1="14" x2="21" y2="3" />
+                    </svg>
+                  </a>
+                </td>
+              </tr>
+              <tr>
+                <td class="mono">MirmidownIPTV_Portatil_v2.0.0.zip</td>
+                <td>71,56 MiB</td>
+                <td>
+                  <span class="vt-status">
+                    <span class="dot-green" aria-hidden="true"></span>
+                    0/65 detecções
+                  </span>
+                </td>
+                <td class="hash-short">a52de87fc2ea9a3a820bfe6498ad109ff40556702138b80f65d76f2d0e23b46f</td>
+                <td>
+                  <a
+                    class="vt-link"
+                    href="https://www.virustotal.com/gui/file/a52de87fc2ea9a3a820bfe6498ad109ff40556702138b80f65d76f2d0e23b46f"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir relatório público do pacote portátil oficial no VirusTotal"
+                  >
+                    <span>Ver</span>
+                    <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                      <polyline points="15 3 21 3 21 9" />
+                      <line x1="10" y1="14" x2="21" y2="3" />
+                    </svg>
+                  </a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="triage-disclaimer" style="margin-bottom: 18px;">
+          Os resultados acima refletem as análises públicas realizadas em <strong>21/12/2026</strong> e não constituem certificação oficial nem garantia permanente. Você pode conferir o hash localmente, inspecionar o código-fonte no GitHub ou clicar em <em>Reanalyze</em> na página do VirusTotal.
+        </p>
+
+        <div class="callout callout--purple reveal">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <div>
+            <div class="callout-title">Aviso transparente sobre Windows SmartScreen e heurísticas</div>
+            <p>
+              Como projeto independente open source, os binários não possuem certificado comercial pago de assinatura de código (<em>Code Signing</em> / Authenticode). Por isso, o <strong>Windows SmartScreen</strong> pode exibir um aviso na primeira execução, e executáveis internos sem assinatura digital podem ocasionalmente disparar alertas heurísticos isolados quando analisados separadamente. Sempre valide o SHA-256 oficial antes de abrir.
+            </p>
+          </div>
+        </div>
+
+        <div id="verificacao" class="verify-box reveal">
+          <div class="verify-head">
+            <h3>Verificar integridade SHA-256 (PowerShell)</h3>
+            <a class="vt-link" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/SHA256SUMS.txt">
+              <span>Baixar SHA256SUMS.txt</span>
+              <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16" />
+              </svg>
+            </a>
+          </div>
+          <p class="verify-sub">
+            Execute os comandos na pasta onde salvou os arquivos e compare o resultado com os hashes oficiais da Release <code>v2.0.0</code>:
+          </p>
+
+          <div class="cmd-list">
+            <div class="cmd-row">
+              <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe</code></pre>
+              <button
+                type="button"
+                class="btn-copy"
+                data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Setup_v2.0.0.exe"
+                aria-label="Copiar comando PowerShell para verificar o instalador"
+              >Copiar</button>
+            </div>
+            <div class="cmd-row">
+              <pre><code>Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip</code></pre>
+              <button
+                type="button"
+                class="btn-copy"
+                data-copy="Get-FileHash -Algorithm SHA256 .\MirmidownIPTV_Portatil_v2.0.0.zip"
+                aria-label="Copiar comando PowerShell para verificar o pacote portátil"
+              >Copiar</button>
+            </div>
+          </div>
+
+          <span id="copy-status" class="sr-only" aria-live="polite"></span>
+
+          <div class="official-hashes">
+            <div class="official-hash-row">
+              <strong>MirmidownIPTV_Setup_v2.0.0.exe</strong>
+              <code>fbc87c0835bbb0f9ac06dbc69631483d988365662c2861e8c636df5b8d0f61a3</code>
+            </div>
+            <div class="official-hash-row">
+              <strong>MirmidownIPTV_Portatil_v2.0.0.zip</strong>
+              <code>a52de87fc2ea9a3a820bfe6498ad109ff40556702138b80f65d76f2d0e23b46f</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Oficial -->
+    <section id="download">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow eyebrow--purple">
+            <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+            </svg>
+            <span>Download Oficial</span>
+          </span>
+          <h2>Mirmidown IPTV v2.0.0 para Windows</h2>
+          <p>
+            Requisitos: Windows 10 ou 11 (x64) e Microsoft Edge WebView2 Runtime (pré-instalado na maioria dos sistemas Windows atualizados).
+          </p>
+        </div>
+
+        <div class="dl-grid reveal">
+          <!-- Card 1: Instalador -->
+          <article class="dl-card dl-card--featured">
+            <div class="dl-card-top">
+              <div>
+                <h3>Instalador Windows</h3>
+                <div class="dl-file">MirmidownIPTV_Setup_v2.0.0.exe</div>
+              </div>
+              <span class="dl-size">73,57 MiB</span>
+            </div>
+
+            <ul class="dl-list">
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Instalação guiada (Inno Setup 6) por usuário, sem exigir privilégios de administrador.</span>
+              </li>
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Atalho no Menu Iniciar, opção na Área de Trabalho e desinstalador limpo no Painel de Controle.</span>
+              </li>
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Dados isolados em <code>%LOCALAPPDATA%\MirmidownIPTV\</code>.</span>
+              </li>
+            </ul>
+
+            <div class="dl-action-group">
+              <a class="btn btn-primary btn-lg" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Setup_v2.0.0.exe">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+                <span>Baixar Setup v2.0.0 (.exe)</span>
+              </a>
+
+              <a
+                class="vt-pill"
+                href="https://www.virustotal.com/gui/file/fbc87c0835bbb0f9ac06dbc69631483d988365662c2861e8c636df5b8d0f61a3"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abre o relatório público do instalador oficial MirmidownIPTV_Setup_v2.0.0.exe no VirusTotal"
+                aria-label="VirusTotal: 0 de 67 detecções em 21/12/2026. Abre o relatório público do instalador oficial no VirusTotal em nova aba."
+              >
+                <svg class="icon icon-xs icon-shield" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+                  <polyline points="9 12 11 14 15 10" />
+                </svg>
+                <span>VirusTotal · 0/67 detecções (21/12/2026) · Ver relatório</span>
+                <svg class="icon icon-xs icon-ext" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+              </a>
+            </div>
+
+            <div class="dl-hash">
+              <strong>SHA-256:</strong> fbc87c0835bbb0f9ac06dbc69631483d988365662c2861e8c636df5b8d0f61a3
+            </div>
+          </article>
+
+          <!-- Card 2: Portátil -->
+          <article class="dl-card">
+            <div class="dl-card-top">
+              <div>
+                <h3>Versão Portátil</h3>
+                <div class="dl-file">MirmidownIPTV_Portatil_v2.0.0.zip</div>
+              </div>
+              <span class="dl-size">71,56 MiB</span>
+            </div>
+
+            <ul class="dl-list">
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Pronta para rodar após extrair — sem instalador e sem alterar o sistema.</span>
+              </li>
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Acompanha pasta <code>Dados/</code> 100% vazia para primeira execução limpa.</span>
+              </li>
+              <li>
+                <svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Ideal para pendrive, pasta personalizada ou múltiplos perfis independentes.</span>
+              </li>
+            </ul>
+
+            <div class="dl-action-group">
+              <a class="btn btn-secondary btn-lg" href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/MirmidownIPTV_Portatil_v2.0.0.zip">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+                <span>Baixar Portátil v2.0.0 (.zip)</span>
+              </a>
+
+              <a
+                class="vt-pill"
+                href="https://www.virustotal.com/gui/file/a52de87fc2ea9a3a820bfe6498ad109ff40556702138b80f65d76f2d0e23b46f"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abre o relatório público do pacote portátil oficial MirmidownIPTV_Portatil_v2.0.0.zip no VirusTotal"
+                aria-label="VirusTotal: 0 de 65 detecções em 21/12/2026. Abre o relatório público do pacote portátil oficial no VirusTotal em nova aba."
+              >
+                <svg class="icon icon-xs icon-shield" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z" />
+                  <polyline points="9 12 11 14 15 10" />
+                </svg>
+                <span>VirusTotal · 0/65 detecções (21/12/2026) · Ver relatório</span>
+                <svg class="icon icon-xs icon-ext" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+              </a>
+            </div>
+
+            <div class="dl-hash">
+              <strong>SHA-256:</strong> a52de87fc2ea9a3a820bfe6498ad109ff40556702138b80f65d76f2d0e23b46f
+            </div>
+          </article>
+        </div>
+
+        <p class="dl-footnote">
+          Os selos VirusTotal referem-se às análises públicas da Release <code>v2.0.0</code> realizadas em <strong>21/12/2026</strong> e não constituem certificação oficial permanente. Confira sempre os hashes com <a href="https://github.com/diegobfr07/MirmidownIPTV/releases/download/v2.0.0/SHA256SUMS.txt" style="color: var(--accent-cyan);">SHA256SUMS.txt</a>.
+        </p>
+      </div>
+    </section>
+
+    <!-- Declaração de Uso -->
+    <div class="container">
+      <section class="legal-box" aria-label="Declaração de uso">
+        <h2>Declaração de uso</h2>
+        <p>
+          O <strong>Mirmidown IPTV</strong> é exclusivamente um software de gerenciamento e reprodução de fontes de mídia. Ele não fornece, hospeda nem comercializa canais, listas ou conteúdo protegido. O usuário gerencia exclusivamente suas próprias fontes ou listas legalmente autorizadas.
+        </p>
+      </section>
+    </div>
   </main>
 
-  <div class="fx-controls">
-    <button type="button" id="toy-toggle" data-enabled="true" aria-label="Ativar ou desativar easter egg interativo">
-      <span class="fx-dot" aria-hidden="true"></span>
-      <span id="toy-label">Interação: On</span>
-    </button>
-    <button type="button" id="fx-toggle" data-mode="christmas" aria-label="Alternar efeito de fundo">
-      <span class="fx-dot" aria-hidden="true"></span>
-      <span id="fx-label">Efeito: Neve</span>
-    </button>
-  </div>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#topo">
+            <span class="logo-frame logo-frame--nav">
+              <img
+                src="https://raw.githubusercontent.com/diegobfr07/MirmidownIPTV/main/assets/logo_mirmidown.png"
+                alt="Logo Mirmidown IPTV"
+                width="26"
+                height="26"
+              />
+            </span>
+            <span>Mirmidown IPTV</span>
+          </a>
+          <p>
+            Software desktop independente para Windows 10/11 (x64), desenvolvido com foco em triagem automatizada de fontes, reprodução nativa leve e privacidade verificável.
+          </p>
+        </div>
+
+        <div class="footer-col">
+          <h3>Projeto</h3>
+          <ul>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV">Repositório no GitHub</a></li>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/releases">Releases oficiais</a></li>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/SECURITY.md">Política de Segurança</a></li>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/blob/main/LICENSE">Licença MIT</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>Comunidade</h3>
+          <ul>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/issues/new?template=bug_report.yml">Reportar um bug</a></li>
+            <li><a href="https://github.com/diegobfr07/MirmidownIPTV/issues/new?template=feature_request.yml">Sugerir recurso</a></li>
+            <li><a href="https://github.com/diegobfr07">Perfil de @diegobfr07</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 <strong>Diego Mendes</strong> (<a href="https://github.com/diegobfr07">@diegobfr07</a>) · Licença MIT</span>
+        <span>Zero cookies, zero analytics e zero rastreamento nesta página.</span>
+      </div>
+    </div>
+  </footer>
 
   <script>
-    const DEFAULT_MODE = "christmas"; // "christmas" | "embers" | "off"
-    const MOUSE_RADIUS = 140;
-    const STORAGE_KEY = "mirmidown_fx_mode";
-
-    const DEFAULT_TOY_ENABLED = true;
-    const TOY_STORAGE_KEY = "mirmidown_toy_enabled";
-    const ATTRACT_RADIUS = 160;
-    const STICK_RADIUS = 36;
-    const DETACH_SPEED = 32;
-    const FLEE_RADIUS = 190;
-    const MIN_SAFE_DIST = 75;
-
     (function () {
-      // --- Botoes de copiar comandos PowerShell ---
+      "use strict";
+
+      var prefersReduced = Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+
+      // --- Menu mobile acessível ---
+      var navToggle = document.getElementById("nav-toggle");
+      var mobileMenu = document.getElementById("mobile-menu");
+
+      function closeMobileMenu() {
+        if (!navToggle || !mobileMenu) return;
+        mobileMenu.classList.remove("open");
+        navToggle.setAttribute("aria-expanded", "false");
+        navToggle.setAttribute("aria-label", "Abrir menu de navegação");
+      }
+
+      if (navToggle && mobileMenu) {
+        navToggle.addEventListener("click", function () {
+          var isOpen = mobileMenu.classList.toggle("open");
+          navToggle.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          navToggle.setAttribute("aria-label", isOpen ? "Fechar menu de navegação" : "Abrir menu de navegação");
+        });
+
+        mobileMenu.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeMobileMenu);
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && mobileMenu.classList.contains("open")) {
+            closeMobileMenu();
+            navToggle.focus();
+          }
+        });
+      }
+
+      // --- Demonstração interativa: Triagem em lote ---
+      var stepData = [
+        {
+          title: "1. Importação em lote sem trabalho manual",
+          desc: "Adicione listas por URL, arquivo local ou colagem direta. Antes de abrir qualquer conexão, o gerenciador executa deduplicação para evitar testar entradas repetidas em arquivos extensos.",
+          specs: [
+            ["Entradas", "URL / Arquivo / Texto"],
+            ["Deduplicação", "deduplicate_candidates()"],
+            ["Persistência inicial", "Zero registros pending"]
+          ]
+        },
+        {
+          title: "2. Validação paralela e política TLS/SSL",
+          desc: "O validador testa candidatos em paralelo respeitando a política TLS/SSL configurada por fonte (allow_insecure_tls) e faz uma sonda curta no stream real (anti-401) para confirmar que a transmissão realmente responde.",
+          specs: [
+            ["Paralelismo", "12 workers · timeout 5s"],
+            ["Sonda de stream", "Range: bytes=0-2048"],
+            ["Rejeições HTTP", "401 / 403 / 404 / 458"]
+          ]
+        },
+        {
+          title: "3. Processamento e triagem automatizada",
+          desc: "A janela de triagem pode ser minimizada para rodar em segundo plano com cancelamento gracioso. Contas lotadas, expiradas ou inválidas são descartadas em memória antes de tocar no banco.",
+          specs: [
+            ["Execução", "Modal minimizável"],
+            ["Cancelamento", "cancel_event gracioso"],
+            ["Gravados no SQLite", "Somente status='ok'"]
+          ]
+        },
+        {
+          title: "4. Organização pronta em Listas e Favoritos",
+          desc: "Assim que a primeira fonte operacional é aprovada, o aplicativo a promove como Fonte Ativa (Em uso, fixada no topo de Listas), priorizando listas brasileiras quando disponíveis e mantendo acesso rápido a Favoritos.",
+          specs: [
+            ["Ativação", "1ª fonte operacional"],
+            ["Prioridade", "Conteúdo brasileiro"],
+            ["Organização", "Listas · Favoritos · Fonte Ativa"]
+          ]
+        }
+      ];
+
+      var stepButtons = Array.prototype.slice.call(document.querySelectorAll(".step-card"));
+      var progressFill = document.getElementById("triage-progress-fill");
+      var detailTitle = document.getElementById("triage-detail-title");
+      var detailDesc = document.getElementById("triage-detail-desc");
+      var detailSpecs = document.getElementById("triage-detail-specs");
+      var simRunBtn = document.getElementById("sim-run");
+      var simResetBtn = document.getElementById("sim-reset");
+
+      var currentStep = 0;
+      var simTimer = null;
+
+      function stopSimTimer() {
+        if (simTimer !== null) {
+          clearInterval(simTimer);
+          simTimer = null;
+        }
+      }
+
+      function renderStep(index) {
+        currentStep = Math.max(0, Math.min(stepData.length - 1, index));
+        var data = stepData[currentStep];
+
+        stepButtons.forEach(function (btn, idx) {
+          var isActive = idx === currentStep;
+          var isDone = idx < currentStep;
+          btn.classList.toggle("is-active", isActive);
+          btn.classList.toggle("is-done", isDone);
+          btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        });
+
+        if (progressFill) {
+          progressFill.style.width = ((currentStep + 1) / stepData.length) * 100 + "%";
+        }
+        if (detailTitle) detailTitle.textContent = data.title;
+        if (detailDesc) detailDesc.textContent = data.desc;
+        if (detailSpecs) {
+          detailSpecs.innerHTML = "";
+          data.specs.forEach(function (pair) {
+            var row = document.createElement("div");
+            row.className = "triage-spec-row";
+            var label = document.createElement("span");
+            label.textContent = pair[0];
+            var val = document.createElement("code");
+            val.textContent = pair[1];
+            row.appendChild(label);
+            row.appendChild(val);
+            detailSpecs.appendChild(row);
+          });
+        }
+      }
+
+      stepButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          stopSimTimer();
+          var idx = parseInt(btn.getAttribute("data-step") || "0", 10);
+          renderStep(isNaN(idx) ? 0 : idx);
+        });
+      });
+
+      if (simRunBtn) {
+        simRunBtn.addEventListener("click", function () {
+          stopSimTimer();
+          renderStep(0);
+          if (prefersReduced) {
+            renderStep(stepData.length - 1);
+            return;
+          }
+          simTimer = setInterval(function () {
+            if (currentStep >= stepData.length - 1) {
+              stopSimTimer();
+              return;
+            }
+            renderStep(currentStep + 1);
+          }, 1350);
+        });
+      }
+
+      if (simResetBtn) {
+        simResetBtn.addEventListener("click", function () {
+          stopSimTimer();
+          renderStep(0);
+        });
+      }
+
+      // --- Botões de copiar comandos PowerShell ---
+      var copyStatus = document.getElementById("copy-status");
+
       function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
           return navigator.clipboard.writeText(text);
@@ -798,6 +2906,7 @@
           try {
             var ta = document.createElement("textarea");
             ta.value = text;
+            ta.setAttribute("readonly", "");
             ta.style.position = "fixed";
             ta.style.left = "-9999px";
             document.body.appendChild(ta);
@@ -819,841 +2928,43 @@
           copyText(cmd).then(function () {
             btn.textContent = "Copiado!";
             btn.classList.add("copied");
+            if (copyStatus) {
+              copyStatus.textContent = "Comando copiado para a área de transferência.";
+            }
             if (timer) clearTimeout(timer);
             timer = setTimeout(function () {
               btn.textContent = "Copiar";
               btn.classList.remove("copied");
+              if (copyStatus) copyStatus.textContent = "";
             }, 1800);
+          }).catch(function () {
+            if (copyStatus) {
+              copyStatus.textContent = "Não foi possível copiar automaticamente. Selecione o comando manualmente.";
+            }
           });
         });
       });
 
-      // --- Spotlight radial nos cards ---
-      var cards = document.querySelectorAll(".card");
-      cards.forEach(function (card) {
-        card.addEventListener("mousemove", function (e) {
-          var rect = card.getBoundingClientRect();
-          card.style.setProperty("--mx", (e.clientX - rect.left) + "px");
-          card.style.setProperty("--my", (e.clientY - rect.top) + "px");
+      // --- Revelação suave opcional (respeita prefers-reduced-motion) ---
+      var revealEls = document.querySelectorAll(".reveal");
+      if (prefersReduced || !("IntersectionObserver" in window)) {
+        revealEls.forEach(function (el) {
+          el.classList.add("is-visible");
         });
-      });
-
-      // --- Fundo interativo em <canvas> com fisica de repulsao ---
-      var canvas = document.getElementById("fx-canvas");
-      var ctx = canvas ? canvas.getContext("2d") : null;
-      var toggleBtn = document.getElementById("fx-toggle");
-      var toggleLabel = document.getElementById("fx-label");
-      if (!canvas || !ctx || !toggleBtn || !toggleLabel) return;
-
-      var MODES = ["christmas", "embers", "off"];
-      var MODE_LABELS = {
-        christmas: "Efeito: Neve",
-        embers: "Efeito: Brasas",
-        off: "Efeito: Off"
-      };
-
-      var prefersReduced = Boolean(
-        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      );
-
-      function loadInitialMode() {
-        try {
-          var saved = window.localStorage.getItem(STORAGE_KEY);
-          if (saved && MODES.indexOf(saved) !== -1) return saved;
-        } catch (_err) {
-          // localStorage pode estar bloqueado
-        }
-        return prefersReduced ? "off" : DEFAULT_MODE;
-      }
-
-      var mode = loadInitialMode();
-      var width = 0;
-      var height = 0;
-      var dpr = 1;
-      var particles = [];
-      var rafId = null;
-      var lastTs = 0;
-
-      var pointer = {
-        x: -9999,
-        y: -9999,
-        vx: 0,
-        vy: 0,
-        active: false
-      };
-
-      function getTargetCount() {
-        var area = width * height;
-        var base = mode === "christmas" ? Math.round(area / 12000) : Math.round(area / 15500);
-        if (width < 640) {
-          return Math.max(24, Math.min(60, Math.round(base * 0.72)));
-        }
-        return Math.max(48, Math.min(145, base));
-      }
-
-      function createParticle(randomY) {
-        var layer = Math.random(); // 0 = fundo, 1 = frente
-        if (mode === "christmas") {
-          var r = 1.1 + layer * 3.1;
-          return {
-            x: Math.random() * width,
-            y: randomY ? Math.random() * height : -12 - Math.random() * 40,
-            vx: 0,
-            vy: 0,
-            baseVy: 0.45 + layer * 1.15,
-            radius: r,
-            alpha: 0.25 + layer * 0.62,
-            swayAmp: 0.25 + layer * 0.65,
-            swaySpeed: 0.0008 + Math.random() * 0.0012,
-            phase: Math.random() * Math.PI * 2,
-            hue: layer > 0.75 ? "230, 244, 255" : "255, 255, 255"
-          };
-        }
-        // Modo embers (brasas neon em vermelho/laranja/dourado)
-        var palette = [
-          "251, 146, 60",
-          "249, 115, 22",
-          "245, 158, 11",
-          "239, 68, 68",
-          "253, 224, 71"
-        ];
-        return {
-          x: Math.random() * width,
-          y: randomY ? Math.random() * height : height + 10 + Math.random() * 40,
-          vx: 0,
-          vy: 0,
-          baseVy: -(0.55 + layer * 1.55),
-          radius: 1.0 + layer * 2.4,
-          alpha: 0.35 + layer * 0.6,
-          swayAmp: 0.35 + layer * 0.75,
-          swaySpeed: 0.0012 + Math.random() * 0.0018,
-          phase: Math.random() * Math.PI * 2,
-          flickerSpeed: 0.003 + Math.random() * 0.004,
-          hue: palette[Math.floor(Math.random() * palette.length)]
-        };
-      }
-
-      function rebuildParticles() {
-        particles = [];
-        if (mode === "off") return;
-        var count = getTargetCount();
-        for (var i = 0; i < count; i++) {
-          particles.push(createParticle(true));
-        }
-      }
-
-      function resizeCanvas() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        width = window.innerWidth;
-        height = window.innerHeight;
-        canvas.width = Math.max(1, Math.floor(width * dpr));
-        canvas.height = Math.max(1, Math.floor(height * dpr));
-        canvas.style.width = width + "px";
-        canvas.style.height = height + "px";
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (mode !== "off") {
-          rebuildParticles();
-        }
-      }
-
-      function updateToggleUI() {
-        toggleBtn.setAttribute("data-mode", mode);
-        toggleLabel.textContent = MODE_LABELS[mode];
-      }
-
-      function stopLoop() {
-        if (rafId !== null) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        lastTs = 0;
-      }
-
-      function clearCanvas() {
-        ctx.clearRect(0, 0, width, height);
-      }
-
-      function step(ts) {
-        if (mode === "off" || document.hidden) {
-          rafId = null;
-          return;
-        }
-        var dt = lastTs ? Math.min(34, ts - lastTs) : 16.67;
-        var scale = dt / 16.67;
-        lastTs = ts;
-
-        ctx.clearRect(0, 0, width, height);
-
-        var r2 = MOUSE_RADIUS * MOUSE_RADIUS;
-        for (var i = 0; i < particles.length; i++) {
-          var p = particles[i];
-
-          // Balanco natural
-          var sway = Math.sin(ts * p.swaySpeed + p.phase) * p.swayAmp;
-
-          // Repulsao do cursor ("limpar" a neve ou desviar brasas)
-          if (pointer.active) {
-            var dx = p.x - pointer.x;
-            var dy = p.y - pointer.y;
-            var distSq = dx * dx + dy * dy;
-            if (distSq < r2 && distSq > 0.001) {
-              var dist = Math.sqrt(distSq);
-              var force = (1 - dist / MOUSE_RADIUS);
-              var push = force * force * 2.15 * scale;
-              var nx = dx / dist;
-              var ny = dy / dist;
-              p.vx += nx * push + pointer.vx * force * 0.04;
-              p.vy += ny * push + pointer.vy * force * 0.04;
+      } else {
+        var observer = new IntersectionObserver(function (entries, obs) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              obs.unobserve(entry.target);
             }
-          }
-
-          // Amortecimento suave (damping) para retornar ao movimento natural
-          p.vx *= Math.pow(0.92, scale);
-          p.vy *= Math.pow(0.92, scale);
-
-          p.x += (sway + p.vx) * scale;
-          p.y += (p.baseVy + p.vy) * scale;
-
-          // Reposicionamento nas bordas
-          if (mode === "christmas") {
-            if (p.y > height + 14) {
-              particles[i] = createParticle(false);
-              continue;
-            }
-            if (p.x < -16) p.x = width + 14;
-            if (p.x > width + 16) p.x = -14;
-
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(" + p.hue + ", " + p.alpha.toFixed(3) + ")";
-            ctx.fill();
-          } else {
-            if (p.y < -18) {
-              particles[i] = createParticle(false);
-              continue;
-            }
-            if (p.x < -18) p.x = width + 14;
-            if (p.x > width + 18) p.x = -14;
-
-            var flicker = 0.65 + 0.35 * Math.sin(ts * p.flickerSpeed + p.phase);
-            var a = Math.max(0.12, Math.min(1, p.alpha * flicker));
-
-            var grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius * 3.1);
-            grad.addColorStop(0, "rgba(" + p.hue + ", " + a.toFixed(3) + ")");
-            grad.addColorStop(0.45, "rgba(" + p.hue + ", " + (a * 0.42).toFixed(3) + ")");
-            grad.addColorStop(1, "rgba(" + p.hue + ", 0)");
-
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.radius * 3.1, 0, Math.PI * 2);
-            ctx.fillStyle = grad;
-            ctx.fill();
-          }
-        }
-
-        // Decaimento da velocidade instantanea do cursor
-        pointer.vx *= 0.78;
-        pointer.vy *= 0.78;
-
-        rafId = requestAnimationFrame(step);
-      }
-
-      function startLoop() {
-        if (mode === "off" || document.hidden || rafId !== null) return;
-        lastTs = 0;
-        rafId = requestAnimationFrame(step);
-      }
-
-      function setMode(nextMode, persist) {
-        mode = nextMode;
-        updateToggleUI();
-        if (persist) {
-          try {
-            window.localStorage.setItem(STORAGE_KEY, mode);
-          } catch (_err) {
-            // ignora se bloqueado
-          }
-        }
-        stopLoop();
-        if (mode === "off") {
-          particles = [];
-          clearCanvas();
-        } else {
-          rebuildParticles();
-          startLoop();
-        }
-      }
-
-      toggleBtn.addEventListener("click", function () {
-        var idx = MODES.indexOf(mode);
-        var next = MODES[(idx + 1) % MODES.length];
-        setMode(next, true);
-      });
-
-      function updatePointer(x, y) {
-        if (pointer.active) {
-          pointer.vx = Math.max(-28, Math.min(28, x - pointer.x));
-          pointer.vy = Math.max(-28, Math.min(28, y - pointer.y));
-        }
-        pointer.x = x;
-        pointer.y = y;
-        pointer.active = true;
-      }
-
-      window.addEventListener("mousemove", function (e) {
-        updatePointer(e.clientX, e.clientY);
-      }, { passive: true });
-
-      window.addEventListener("mouseleave", function () {
-        pointer.active = false;
-        pointer.vx = 0;
-        pointer.vy = 0;
-      });
-
-      window.addEventListener("touchmove", function (e) {
-        if (e.touches && e.touches.length > 0) {
-          updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-        }
-      }, { passive: true });
-
-      window.addEventListener("touchend", function () {
-        pointer.active = false;
-        pointer.vx = 0;
-        pointer.vy = 0;
-      }, { passive: true });
-
-      window.addEventListener("resize", resizeCanvas);
-
-      document.addEventListener("visibilitychange", function () {
-        if (document.hidden) {
-          stopLoop();
-        } else if (mode !== "off") {
-          startLoop();
-        }
-      });
-
-      updateToggleUI();
-      resizeCanvas();
-      if (mode !== "off") {
-        startLoop();
-      }
-    })();
-
-    (function () {
-      // --- Easter egg interativo (logo pendurada + bandeirinhas + fuga) ---
-      var toyLayer = document.getElementById("toy-layer");
-      var toyToggle = document.getElementById("toy-toggle");
-      var toyLabel = document.getElementById("toy-label");
-      var heroLogo = document.querySelector(".hero .logo");
-      if (!toyLayer || !toyToggle || !toyLabel || !heroLogo) return;
-
-      var prefersReduced = Boolean(
-        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      );
-      var finePointerQuery = window.matchMedia ? window.matchMedia("(pointer: fine)") : null;
-
-      function isDesktopEligible() {
-        var fine = finePointerQuery ? finePointerQuery.matches : true;
-        return fine && window.innerWidth >= 900;
-      }
-
-      function loadToyEnabled() {
-        try {
-          var saved = window.localStorage.getItem(TOY_STORAGE_KEY);
-          if (saved === "1" || saved === "true") return true;
-          if (saved === "0" || saved === "false") return false;
-        } catch (_err) {
-          // localStorage pode estar bloqueado
-        }
-        return prefersReduced ? false : DEFAULT_TOY_ENABLED;
-      }
-
-      var toyEnabled = loadToyEnabled();
-      var toyRunning = false;
-      var toyRafId = null;
-      var toyLastTs = 0;
-
-      var HANG_LENGTH = 42; // 22px de fio + metade do icone (20px)
-      var COOLDOWN_MS = 1500;
-      var EDGE_PAD = 28;
-      var FLAG_COUNT = 6;
-      var FLEE_EMOJIS = ["👩", "♀️", "🚺", "👩‍🦱", "👩", "👩‍🦱"];
-
-      var pointer = {
-        x: window.innerWidth * 0.5,
-        y: window.innerHeight * 0.5,
-        prevX: window.innerWidth * 0.5,
-        prevY: window.innerHeight * 0.5,
-        mvx: 0,
-        mvy: 0,
-        smoothSpeed: 0,
-        active: false
-      };
-
-      var pendulum = {
-        angle: 0,
-        vel: 0,
-        logoX: pointer.x,
-        logoY: pointer.y + HANG_LENGTH
-      };
-
-      var pendantEl = null;
-      var flags = [];
-      var fleers = [];
-
-      function clamp(val, min, max) {
-        return Math.max(min, Math.min(max, val));
-      }
-
-      function randomRightHome(idx) {
-        var vw = window.innerWidth;
-        var vh = window.innerHeight;
-        var minX = vw * 0.86;
-        var maxX = vw * 0.97;
-        var x = clamp(minX + Math.random() * (maxX - minX), EDGE_PAD, vw - EDGE_PAD);
-        var slotH = (vh * 0.76) / FLAG_COUNT;
-        var baseY = vh * 0.12 + slotH * idx + slotH * 0.5;
-        var y = clamp(baseY + (Math.random() - 0.5) * slotH * 0.65, EDGE_PAD, vh - EDGE_PAD);
-        return { x: x, y: y };
-      }
-
-      function randomLeftHome(idx) {
-        var vw = window.innerWidth;
-        var vh = window.innerHeight;
-        var minX = vw * 0.03;
-        var maxX = vw * 0.14;
-        var x = clamp(minX + Math.random() * (maxX - minX), EDGE_PAD, vw - EDGE_PAD);
-        var slotH = (vh * 0.76) / FLEE_EMOJIS.length;
-        var baseY = vh * 0.12 + slotH * idx + slotH * 0.5;
-        var y = clamp(baseY + (Math.random() - 0.5) * slotH * 0.65, EDGE_PAD, vh - EDGE_PAD);
-        return { x: x, y: y };
-      }
-
-      function pickSafeTeleportPoint() {
-        var vw = window.innerWidth;
-        var vh = window.innerHeight;
-        var safeMin = Math.max(FLEE_RADIUS * 1.45, 290);
-        for (var attempt = 0; attempt < 18; attempt++) {
-          var cx = EDGE_PAD + Math.random() * Math.max(10, vw - EDGE_PAD * 2);
-          var cy = EDGE_PAD + Math.random() * Math.max(10, vh - EDGE_PAD * 2);
-          var dMouse = Math.hypot(cx - pointer.x, cy - pointer.y);
-          var dLogo = Math.hypot(cx - pendulum.logoX, cy - pendulum.logoY);
-          if (Math.min(dMouse, dLogo) >= safeMin) {
-            return { x: cx, y: cy };
-          }
-        }
-        // Fallback: canto oposto ao cursor
-        var ox = pointer.x < vw * 0.5 ? vw - EDGE_PAD * 2.5 : EDGE_PAD * 2.5;
-        var oy = pointer.y < vh * 0.5 ? vh - EDGE_PAD * 2.5 : EDGE_PAD * 2.5;
-        return { x: ox, y: oy };
-      }
-
-      function buildToyDOM() {
-        toyLayer.innerHTML = "";
-        flags = [];
-        fleers = [];
-
-        // Logo pendurada no cursor
-        pendantEl = document.createElement("div");
-        pendantEl.id = "toy-pendant";
-
-        var stringEl = document.createElement("div");
-        stringEl.className = "toy-string";
-
-        var imgEl = document.createElement("img");
-        imgEl.className = "toy-logo";
-        imgEl.src = heroLogo.src;
-        imgEl.alt = "";
-        imgEl.decoding = "async";
-        imgEl.draggable = false;
-
-        pendantEl.appendChild(stringEl);
-        pendantEl.appendChild(imgEl);
-        toyLayer.appendChild(pendantEl);
-
-        // 6 bandeirinhas na direita (atracao magnetica + desgrudar puxando forte)
-        for (var i = 0; i < FLAG_COUNT; i++) {
-          var fHome = randomRightHome(i);
-          var fEl = document.createElement("span");
-          fEl.className = "toy-item toy-flag";
-          fEl.textContent = "🏳️‍🌈";
-          toyLayer.appendChild(fEl);
-          flags.push({
-            idx: i,
-            el: fEl,
-            x: fHome.x,
-            y: fHome.y,
-            vx: 0,
-            vy: 0,
-            homeX: fHome.x,
-            homeY: fHome.y,
-            phase: Math.random() * Math.PI * 2,
-            swaySpeed: 0.0014 + Math.random() * 0.0009,
-            state: "idle",
-            cooldownUntil: 0,
-            slotAngle: (i / FLAG_COUNT) * Math.PI * 2,
-            slotRadius: 24 + (i % 2) * 8
           });
-        }
+        }, { threshold: 0.12 });
 
-        // 6 emojis femininos na esquerda (impossivel de encostar)
-        for (var j = 0; j < FLEE_EMOJIS.length; j++) {
-          var eHome = randomLeftHome(j);
-          var eEl = document.createElement("span");
-          eEl.className = "toy-item toy-flee";
-          eEl.textContent = FLEE_EMOJIS[j];
-          toyLayer.appendChild(eEl);
-          fleers.push({
-            idx: j,
-            el: eEl,
-            x: eHome.x,
-            y: eHome.y,
-            vx: 0,
-            vy: 0,
-            homeX: eHome.x,
-            homeY: eHome.y,
-            phase: Math.random() * Math.PI * 2,
-            swaySpeed: 0.0015 + Math.random() * 0.0009,
-            dashUntil: 0
-          });
-        }
+        revealEls.forEach(function (el) {
+          observer.observe(el);
+        });
       }
-
-      function clearToyDOM() {
-        toyLayer.innerHTML = "";
-        pendantEl = null;
-        flags = [];
-        fleers = [];
-      }
-
-      function updateToyToggleUI() {
-        toyToggle.setAttribute("data-enabled", toyEnabled ? "true" : "false");
-        toyLabel.textContent = toyEnabled ? "Interação: On" : "Interação: Off";
-      }
-
-      function stopToyLoop() {
-        if (toyRafId !== null) {
-          cancelAnimationFrame(toyRafId);
-          toyRafId = null;
-        }
-        toyLastTs = 0;
-        toyRunning = false;
-      }
-
-      function stepToy(ts) {
-        if (!toyEnabled || !isDesktopEligible() || document.hidden) {
-          toyRafId = null;
-          toyRunning = false;
-          return;
-        }
-
-        var dt = toyLastTs ? Math.min(34, ts - toyLastTs) : 16.67;
-        var scale = dt / 16.67;
-        toyLastTs = ts;
-
-        var vw = window.innerWidth;
-        var vh = window.innerHeight;
-
-        // Velocidade suavizada do cursor (px/frame)
-        var rawDx = pointer.x - pointer.prevX;
-        var rawDy = pointer.y - pointer.prevY;
-        pointer.prevX = pointer.x;
-        pointer.prevY = pointer.y;
-
-        var frameVx = scale > 0.01 ? rawDx / scale : 0;
-        var frameVy = scale > 0.01 ? rawDy / scale : 0;
-        pointer.mvx = pointer.mvx * 0.4 + frameVx * 0.6;
-        pointer.mvy = pointer.mvy * 0.4 + frameVy * 0.6;
-
-        var frameSpeed = Math.hypot(frameVx, frameVy);
-        pointer.smoothSpeed = pointer.active
-          ? pointer.smoothSpeed * 0.4 + frameSpeed * 0.6
-          : pointer.smoothSpeed * 0.7;
-
-        // Fisica de pendulo da logo pendurada no mouse
-        var targetAngle = pointer.active ? clamp(frameVx * 1.45, -35, 35) : 0;
-        pendulum.vel += (targetAngle - pendulum.angle) * 0.22 * scale;
-        pendulum.vel *= Math.pow(0.76, scale);
-        pendulum.angle = clamp(pendulum.angle + pendulum.vel * scale, -35, 35);
-
-        var rad = (pendulum.angle * Math.PI) / 180;
-        pendulum.logoX = pointer.x - Math.sin(rad) * HANG_LENGTH;
-        pendulum.logoY = pointer.y + Math.cos(rad) * HANG_LENGTH;
-
-        if (pendantEl) {
-          pendantEl.style.transform =
-            "translate3d(" + pointer.x.toFixed(1) + "px," + pointer.y.toFixed(1) + "px,0) rotate(" +
-            pendulum.angle.toFixed(2) + "deg)";
-          if (pointer.active) {
-            pendantEl.classList.add("visible");
-          } else {
-            pendantEl.classList.remove("visible");
-          }
-        }
-
-        // --- Atualizacao das bandeirinhas (direita) ---
-        var tension = clamp(pointer.smoothSpeed / DETACH_SPEED, 0, 1);
-        for (var i = 0; i < flags.length; i++) {
-          var f = flags[i];
-          var swayX = Math.sin(ts * f.swaySpeed + f.phase) * 9;
-          var swayY = Math.cos(ts * f.swaySpeed * 0.85 + f.phase) * 12;
-          var sx = 1;
-          var sy = 1;
-          var fRot = Math.sin(ts * f.swaySpeed + f.phase) * 6;
-
-          if (f.state === "attached") {
-            if (!pointer.active) {
-              f.state = "idle";
-              f.cooldownUntil = ts + 700;
-              f.el.classList.remove("attached");
-            } else if (pointer.smoothSpeed >= DETACH_SPEED) {
-              // Puxada forte: solta com impulso na direcao oposta e cooldown
-              var sp = Math.max(0.001, Math.hypot(pointer.mvx, pointer.mvy));
-              var dirX = -pointer.mvx / sp;
-              var dirY = -pointer.mvy / sp;
-              var kick = 11 + Math.random() * 5;
-              f.vx = dirX * kick + (Math.random() - 0.5) * 3;
-              f.vy = dirY * kick + (Math.random() - 0.5) * 3;
-              f.state = "idle";
-              f.cooldownUntil = ts + COOLDOWN_MS;
-              f.el.classList.remove("attached");
-              var nh = randomRightHome(f.idx);
-              f.homeX = nh.x;
-              f.homeY = nh.y;
-            } else {
-              // Segue a logo com leve elasticidade e efeito de esticamento/tensao
-              var slotX = pendulum.logoX + Math.cos(f.slotAngle + ts * 0.0012) * f.slotRadius;
-              var slotY = pendulum.logoY + Math.sin(f.slotAngle + ts * 0.0012) * f.slotRadius;
-              var spring = 0.28 - tension * 0.14;
-              f.vx += (slotX - f.x) * spring * scale;
-              f.vy += (slotY - f.y) * spring * scale;
-              f.vx *= Math.pow(0.68, scale);
-              f.vy *= Math.pow(0.68, scale);
-              f.x += f.vx * scale;
-              f.y += f.vy * scale;
-
-              if (tension > 0.35) {
-                var stretch = (tension - 0.35) * 0.55;
-                sx = 1 + stretch;
-                sy = Math.max(0.76, 1 - stretch * 0.45);
-                fRot = (Math.atan2(pointer.mvy, pointer.mvx) * 180) / Math.PI;
-              }
-            }
-          } else {
-            var pulled = false;
-            if (pointer.active && ts >= f.cooldownUntil) {
-              var dxL = pendulum.logoX - f.x;
-              var dyL = pendulum.logoY - f.y;
-              var distL = Math.hypot(dxL, dyL);
-              if (distL <= STICK_RADIUS) {
-                f.state = "attached";
-                f.el.classList.add("attached");
-                pulled = true;
-              } else if (distL <= ATTRACT_RADIUS && distL > 0.001) {
-                var pullStr = (1 - distL / ATTRACT_RADIUS);
-                var acc = (0.85 + pullStr * 2.15) * scale;
-                f.vx += (dxL / distL) * acc;
-                f.vy += (dyL / distL) * acc;
-                pulled = true;
-              }
-            }
-
-            if (!pulled) {
-              // Retorna suavemente para a faixa direita (apos cooldown ou longe do mouse)
-              var targetX = f.homeX + swayX;
-              var targetY = f.homeY + swayY;
-              var returnStrength = ts < f.cooldownUntil ? 0.012 : 0.025;
-              f.vx += (targetX - f.x) * returnStrength * scale;
-              f.vy += (targetY - f.y) * returnStrength * scale;
-            }
-
-            f.vx *= Math.pow(0.86, scale);
-            f.vy *= Math.pow(0.86, scale);
-            f.x += f.vx * scale;
-            f.y += f.vy * scale;
-
-            // Mantem dentro da tela
-            if (f.x < EDGE_PAD) { f.x = EDGE_PAD; f.vx = Math.abs(f.vx) * 0.6; }
-            if (f.x > vw - EDGE_PAD) { f.x = vw - EDGE_PAD; f.vx = -Math.abs(f.vx) * 0.6; }
-            if (f.y < EDGE_PAD) { f.y = EDGE_PAD; f.vy = Math.abs(f.vy) * 0.6; }
-            if (f.y > vh - EDGE_PAD) { f.y = vh - EDGE_PAD; f.vy = -Math.abs(f.vy) * 0.6; }
-          }
-
-          f.el.style.transform =
-            "translate3d(" + (f.x - 13).toFixed(1) + "px," + (f.y - 13).toFixed(1) + "px,0) " +
-            "rotate(" + fRot.toFixed(1) + "deg) scale(" + sx.toFixed(3) + "," + sy.toFixed(3) + ")";
-        }
-
-        // --- Atualizacao dos emojis femininos (esquerda, impossivel encostar) ---
-        for (var j = 0; j < fleers.length; j++) {
-          var e = fleers[j];
-          var eSwayX = Math.sin(ts * e.swaySpeed + e.phase) * 8;
-          var eSwayY = Math.cos(ts * e.swaySpeed * 0.9 + e.phase) * 11;
-
-          var dashing = ts < e.dashUntil;
-          if (!dashing) {
-            e.el.classList.remove("dashing");
-          }
-
-          if (pointer.active) {
-            var dCursor = Math.hypot(e.x - pointer.x, e.y - pointer.y);
-            var dLogo = Math.hypot(e.x - pendulum.logoX, e.y - pendulum.logoY);
-            var tx = dLogo < dCursor ? pendulum.logoX : pointer.x;
-            var ty = dLogo < dCursor ? pendulum.logoY : pointer.y;
-            var dist = Math.min(dCursor, dLogo);
-
-            var nearEdge =
-              e.x <= EDGE_PAD + 24 ||
-              e.x >= vw - EDGE_PAD - 24 ||
-              e.y <= EDGE_PAD + 24 ||
-              e.y >= vh - EDGE_PAD - 24;
-
-            if (dist < MIN_SAFE_DIST || (nearEdge && dist < FLEE_RADIUS * 0.72)) {
-              // Dash/teleporte rapido com fade curto para nunca deixar encurralar
-              var dest = pickSafeTeleportPoint();
-              e.el.classList.add("dashing");
-              e.x = dest.x;
-              e.y = dest.y;
-              e.vx = 0;
-              e.vy = 0;
-              e.dashUntil = ts + 140;
-            } else if (dist < FLEE_RADIUS && dist > 0.001) {
-              var nx = (e.x - tx) / dist;
-              var ny = (e.y - ty) / dist;
-              var strength = 1 - dist / FLEE_RADIUS;
-              var repel = (1.6 + strength * strength * 7.2) * scale;
-              e.vx += nx * repel;
-              e.vy += ny * repel;
-
-              // Desvio tangencial perto das bordas
-              if (e.x < EDGE_PAD + 60 || e.x > vw - EDGE_PAD - 60) {
-                var signY = e.y < vh * 0.5 ? 1 : -1;
-                e.vy += signY * strength * 3.2 * scale;
-              }
-              if (e.y < EDGE_PAD + 60 || e.y > vh - EDGE_PAD - 60) {
-                var signX = e.x < vw * 0.5 ? 1 : -1;
-                e.vx += signX * strength * 3.2 * scale;
-              }
-            } else {
-              e.vx += (e.homeX + eSwayX - e.x) * 0.018 * scale;
-              e.vy += (e.homeY + eSwayY - e.y) * 0.018 * scale;
-            }
-          } else {
-            e.vx += (e.homeX + eSwayX - e.x) * 0.018 * scale;
-            e.vy += (e.homeY + eSwayY - e.y) * 0.018 * scale;
-          }
-
-          e.vx *= Math.pow(0.84, scale);
-          e.vy *= Math.pow(0.84, scale);
-          e.x += e.vx * scale;
-          e.y += e.vy * scale;
-
-          // Limita velocidade e bordas
-          var spd = Math.hypot(e.vx, e.vy);
-          if (spd > 28) {
-            e.vx = (e.vx / spd) * 28;
-            e.vy = (e.vy / spd) * 28;
-          }
-          if (e.x < EDGE_PAD) { e.x = EDGE_PAD; e.vx = Math.abs(e.vx) * 0.5; }
-          if (e.x > vw - EDGE_PAD) { e.x = vw - EDGE_PAD; e.vx = -Math.abs(e.vx) * 0.5; }
-          if (e.y < EDGE_PAD) { e.y = EDGE_PAD; e.vy = Math.abs(e.vy) * 0.5; }
-          if (e.y > vh - EDGE_PAD) { e.y = vh - EDGE_PAD; e.vy = -Math.abs(e.vy) * 0.5; }
-
-          var eRot = clamp(e.vx * 1.4, -18, 18);
-          e.el.style.transform =
-            "translate3d(" + (e.x - 13).toFixed(1) + "px," + (e.y - 13).toFixed(1) + "px,0) rotate(" +
-            eRot.toFixed(1) + "deg)";
-        }
-
-        toyRafId = requestAnimationFrame(stepToy);
-      }
-
-      function startToyLoop() {
-        if (!toyEnabled || !isDesktopEligible() || document.hidden || toyRunning) return;
-        if (!pendantEl) {
-          buildToyDOM();
-        }
-        toyRunning = true;
-        toyLastTs = 0;
-        toyRafId = requestAnimationFrame(stepToy);
-      }
-
-      function syncToyState() {
-        updateToyToggleUI();
-        if (!toyEnabled || !isDesktopEligible()) {
-          stopToyLoop();
-          clearToyDOM();
-          return;
-        }
-        if (!document.hidden) {
-          startToyLoop();
-        }
-      }
-
-      function recomputeHomes() {
-        for (var i = 0; i < flags.length; i++) {
-          var fh = randomRightHome(i);
-          flags[i].homeX = fh.x;
-          flags[i].homeY = fh.y;
-          flags[i].x = clamp(flags[i].x, EDGE_PAD, window.innerWidth - EDGE_PAD);
-          flags[i].y = clamp(flags[i].y, EDGE_PAD, window.innerHeight - EDGE_PAD);
-        }
-        for (var j = 0; j < fleers.length; j++) {
-          var eh = randomLeftHome(j);
-          fleers[j].homeX = eh.x;
-          fleers[j].homeY = eh.y;
-          fleers[j].x = clamp(fleers[j].x, EDGE_PAD, window.innerWidth - EDGE_PAD);
-          fleers[j].y = clamp(fleers[j].y, EDGE_PAD, window.innerHeight - EDGE_PAD);
-        }
-      }
-
-      toyToggle.addEventListener("click", function () {
-        toyEnabled = !toyEnabled;
-        try {
-          window.localStorage.setItem(TOY_STORAGE_KEY, toyEnabled ? "1" : "0");
-        } catch (_err) {
-          // ignora se bloqueado
-        }
-        syncToyState();
-      });
-
-      window.addEventListener("mousemove", function (e) {
-        if (!pointer.active) {
-          pointer.prevX = e.clientX;
-          pointer.prevY = e.clientY;
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-      }, { passive: true });
-
-      window.addEventListener("mouseleave", function () {
-        pointer.active = false;
-        pointer.mvx = 0;
-        pointer.mvy = 0;
-        pointer.smoothSpeed = 0;
-        if (pendantEl) pendantEl.classList.remove("visible");
-      });
-
-      window.addEventListener("resize", function () {
-        syncToyState();
-        if (flags.length || fleers.length) {
-          recomputeHomes();
-        }
-      });
-
-      if (finePointerQuery && typeof finePointerQuery.addEventListener === "function") {
-        finePointerQuery.addEventListener("change", syncToyState);
-      }
-
-      document.addEventListener("visibilitychange", function () {
-        if (document.hidden) {
-          stopToyLoop();
-        } else {
-          syncToyState();
-        }
-      });
-
-      syncToyState();
     })();
   </script>
 </body>
